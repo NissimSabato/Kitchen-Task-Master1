@@ -3,7 +3,7 @@ import { useTasks } from "@/hooks/use-tasks";
 import { TaskCard } from "@/components/task-card";
 import { TaskForm } from "@/components/task-form";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, Utensils, ChefHat, Loader2, AlertCircle } from "lucide-react";
+import { PlusCircle, Utensils, ChefHat, Loader2, AlertCircle, Flame, CheckCircle2 } from "lucide-react";
 import { type Task } from "@shared/schema";
 
 export default function Dashboard() {
