@@ -52,26 +52,30 @@ function updateUserSession(
 
 const ADMIN_EMAILS = ["nissim05832@gmail.com"];
 
-async function upsertUser(claims: any) {
+async function upsertUser(claims: any): Promise<{ isNew: boolean }> {
   const email = claims["email"];
   const existing = await authStorage.getUser(claims["sub"]);
+  const isAdminEmail = ADMIN_EMAILS.includes(email ?? "");
 
   const userData: any = {
     id: claims["sub"],
     email,
-    // Only use Replit claims for name/photo if the user hasn't set custom values
     firstName: existing?.firstName || claims["first_name"] || null,
     lastName: existing?.lastName || claims["last_name"] || null,
     profileImageUrl: existing?.profileImageUrl || claims["profile_image_url"] || null,
+    // Admins auto-approved; preserve existing approval status for everyone else
+    approvalStatus: isAdminEmail ? "approved" : (existing?.approvalStatus ?? "pending"),
   };
 
-  if (!existing && ADMIN_EMAILS.includes(email)) {
+  if (!existing && isAdminEmail) {
     userData.role = "admin";
   }
   await authStorage.upsertUser(userData);
-  if (existing && existing.role !== "admin" && ADMIN_EMAILS.includes(email ?? "")) {
+  if (existing && existing.role !== "admin" && isAdminEmail) {
     await authStorage.upsertUser({ ...userData, role: "admin" });
   }
+
+  return { isNew: !existing };
 }
 
 export async function setupAuth(app: Express) {
@@ -88,7 +92,12 @@ export async function setupAuth(app: Express) {
   ) => {
     const user = {};
     updateUserSession(user, tokens);
-    await upsertUser(tokens.claims());
+    const { isNew } = await upsertUser(tokens.claims());
+    if (isNew) {
+      // Store flag so the callback route can notify admin
+      (user as any).isNewUser = true;
+      (user as any).newUserEmail = tokens.claims()["email"];
+    }
     verified(null, user);
   };
 

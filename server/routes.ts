@@ -520,6 +520,39 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ success: true, recipients: allUsers.length - 1 });
   });
 
+  // ===== Approval System =====
+  app.get("/api/admin/pending-users", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const allUsers = await storage.getAllUsers();
+    res.json(allUsers.filter((u) => u.approvalStatus === "pending"));
+  });
+
+  app.put("/api/admin/users/:userId/approve", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const updated = await storage.updateUser(req.params.userId, { approvalStatus: "approved" });
+    broadcast({ type: "user_approved", userId: req.params.userId });
+    await storage.createNotification({
+      userId: req.params.userId,
+      type: "task",
+      title: "הגישה שלך אושרה!",
+      body: "כעת תוכל להיכנס למערכת",
+      isRead: false,
+      refId: null,
+    });
+    sendTo(req.params.userId, { type: "user_approved" });
+    res.json(updated);
+  });
+
+  app.put("/api/admin/users/:userId/reject", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const updated = await storage.updateUser(req.params.userId, { approvalStatus: "rejected" });
+    broadcast({ type: "user_rejected", userId: req.params.userId });
+    res.json(updated);
+  });
+
   // ===== Worker Permissions =====
   app.get("/api/permissions", isAuthenticated, async (req: any, res) => {
     const currentUser = await storage.getUser(req.user.claims.sub);

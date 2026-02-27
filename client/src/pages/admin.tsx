@@ -277,8 +277,24 @@ function WorkersTab({ users, me }: { users: User[]; me: User }) {
   const updateRole = useUpdateUserRole();
   const deleteUser = useDeleteUser();
   const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const approveMutation = useMutation({
+    mutationFn: (userId: string) => apiRequest("PUT", `/api/admin/users/${userId}/approve`, {}),
+    onSuccess: () => { toast({ title: "משתמש אושר!" }); qc.invalidateQueries({ queryKey: ["/api/users"] }); },
+    onError: () => toast({ title: "שגיאה", variant: "destructive" }),
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: (userId: string) => apiRequest("PUT", `/api/admin/users/${userId}/reject`, {}),
+    onSuccess: () => { toast({ title: "משתמש נדחה" }); qc.invalidateQueries({ queryKey: ["/api/users"] }); },
+    onError: () => toast({ title: "שגיאה", variant: "destructive" }),
+  });
+
+  const pendingUsers = users.filter((u) => (u as any).approvalStatus === "pending");
 
   const filtered = users.filter((u) => {
+    if ((u as any).approvalStatus === "pending") return false; // shown in pending section
     const matchSearch = !search || getDisplayName(u).includes(search) || (u.email ?? "").includes(search);
     const matchRole = roleFilter === "all" || u.role === roleFilter;
     const matchStatus = statusFilter === "all" || (statusFilter === "online" ? u.isOnline : !u.isOnline);
@@ -287,6 +303,51 @@ function WorkersTab({ users, me }: { users: User[]; me: User }) {
 
   return (
     <div className="space-y-4">
+      {/* Pending Users Section */}
+      {pendingUsers.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            <h3 className="font-bold text-sm text-amber-400">ממתינים לאישור ({pendingUsers.length})</h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {pendingUsers.map((u) => (
+              <div key={u.id} className="flex items-center gap-3 p-3 rounded-lg border border-amber-500/30 bg-amber-500/5" data-testid={`pending-user-${u.id}`}>
+                <Avatar className="w-9 h-9 shrink-0">
+                  <AvatarImage src={u.profileImageUrl ?? undefined} />
+                  <AvatarFallback className="bg-amber-900/30 text-amber-400 font-bold text-sm">{getInitials(u)}</AvatarFallback>
+                </Avatar>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold text-foreground truncate">{getDisplayName(u)}</div>
+                  <div className="text-xs text-muted-foreground truncate">{u.email}</div>
+                </div>
+                <div className="flex gap-1.5 shrink-0">
+                  <Button
+                    size="sm"
+                    className="h-7 bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2"
+                    disabled={approveMutation.isPending}
+                    onClick={() => approveMutation.mutate(u.id)}
+                    data-testid={`button-approve-${u.id}`}
+                  >
+                    אשר
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 border-destructive/40 text-destructive text-xs px-2 hover:bg-destructive/10"
+                    disabled={rejectMutation.isPending}
+                    onClick={() => rejectMutation.mutate(u.id)}
+                    data-testid={`button-reject-${u.id}`}
+                  >
+                    דחה
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-44">

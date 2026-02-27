@@ -47,6 +47,7 @@ Preferred communication style: Simple, everyday language.
 - **Flow**: `/api/login` → Replit OIDC → callback → upsert user in DB → session cookie
 - **Guard**: `isAuthenticated` middleware applied to all protected routes
 - **User Sync**: On every login, user profile data (name, avatar, email) is upserted into the `users` table
+- **Approval System**: New users start with `approvalStatus=pending`. Admin emails (configured in `replitAuth.ts`) are auto-approved. Pending users see a waiting page that polls every 5s. Admins approve/reject from the Workers tab in the admin panel. Approve/reject endpoints: `PUT /api/admin/users/:id/approve` and `PUT /api/admin/users/:id/reject`. New pending users trigger DB notifications to admins.
 
 ### Data Storage
 

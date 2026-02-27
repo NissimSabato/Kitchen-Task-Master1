@@ -16,13 +16,15 @@ class AuthStorage implements IAuthStorage {
   }
 
   async upsertUser(userData: UpsertUser): Promise<User> {
+    const { email: _email, ...updateFields } = userData as any;
     const [user] = await db
       .insert(users)
       .values(userData)
       .onConflictDoUpdate({
         target: users.id,
+        // Don't update email on conflict — it's immutable from OIDC and is a unique column
         set: {
-          ...userData,
+          ...updateFields,
           updatedAt: new Date(),
         },
       })

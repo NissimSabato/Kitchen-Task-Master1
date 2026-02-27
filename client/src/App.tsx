@@ -10,6 +10,7 @@ import { useWebSocket } from "@/hooks/use-websocket";
 import { Skeleton } from "@/components/ui/skeleton";
 import NotFound from "@/pages/not-found";
 import Login from "@/pages/login";
+import PendingApproval from "@/pages/pending";
 import Dashboard from "@/pages/dashboard";
 import Chat from "@/pages/chat";
 import Admin from "@/pages/admin";
@@ -71,6 +72,10 @@ function AuthGate() {
   }
 
   if (!user) return <Login />;
+
+  const status = (user as any).approvalStatus;
+  if (status === "pending") return <PendingApproval />;
+  if (status === "rejected") return <PendingApproval rejected />;
 
   return <AppLayout />;
 }

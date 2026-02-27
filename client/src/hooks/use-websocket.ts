@@ -53,6 +53,11 @@ export function useWebSocket() {
           case "notification":
             qc.invalidateQueries({ queryKey: ["/api/notifications"] });
             break;
+          case "user_approved":
+          case "user_rejected":
+            qc.invalidateQueries({ queryKey: ["/api/auth/user"] });
+            qc.invalidateQueries({ queryKey: ["/api/users"] });
+            break;
           case "user_online":
           case "user_offline":
           case "user_updated":

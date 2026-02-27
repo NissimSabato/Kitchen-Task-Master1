@@ -22,6 +22,7 @@ export const users = pgTable("users", {
   lastName: varchar("last_name"),
   profileImageUrl: text("profile_image_url"),
   role: varchar("role").notNull().default("worker"), // 'admin' | 'worker'
+  approvalStatus: varchar("approval_status").notNull().default("pending"), // 'pending' | 'approved' | 'rejected'
   isOnline: boolean("is_online").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
