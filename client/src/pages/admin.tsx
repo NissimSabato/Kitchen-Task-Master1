@@ -288,15 +288,13 @@ function WorkersTab({ users, me }: { users: User[]; me: User }) {
   return (
     <div className="space-y-4">
       {/* Filters */}
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-48">
+      <div className="flex flex-wrap gap-2">
+        <div className="relative flex-1 min-w-44">
           <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="חיפוש עובד..." className="pr-9 bg-background border-input" data-testid="input-worker-search" />
         </div>
         <Select value={roleFilter} onValueChange={setRoleFilter}>
-          <SelectTrigger className="w-36 bg-background border-input" data-testid="select-role-filter">
-            <SelectValue placeholder="תפקיד" />
-          </SelectTrigger>
+          <SelectTrigger className="w-32 bg-background border-input" data-testid="select-role-filter"><SelectValue /></SelectTrigger>
           <SelectContent className="bg-popover border-popover-border">
             <SelectItem value="all">כל התפקידים</SelectItem>
             <SelectItem value="admin">מנהל</SelectItem>
@@ -304,94 +302,105 @@ function WorkersTab({ users, me }: { users: User[]; me: User }) {
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-36 bg-background border-input">
-            <SelectValue placeholder="סטטוס" />
-          </SelectTrigger>
+          <SelectTrigger className="w-32 bg-background border-input"><SelectValue /></SelectTrigger>
           <SelectContent className="bg-popover border-popover-border">
             <SelectItem value="all">כולם</SelectItem>
             <SelectItem value="online">מחוברים</SelectItem>
             <SelectItem value="offline">לא מחוברים</SelectItem>
           </SelectContent>
         </Select>
-        <Badge variant="outline" className="border-border text-muted-foreground py-2">{filtered.length} עובדים</Badge>
+        <div className="flex items-center px-3 rounded-md border border-border bg-background text-muted-foreground text-sm">
+          {filtered.length} עובדים
+        </div>
       </div>
 
-      {/* Table */}
-      <Card className="bg-card border-card-border overflow-hidden">
-        <div className="divide-y divide-border">
-          {filtered.length === 0 && (
-            <div className="p-8 text-center text-muted-foreground">לא נמצאו עובדים</div>
-          )}
+      {/* Cards Grid */}
+      {filtered.length === 0 ? (
+        <div className="py-16 text-center text-muted-foreground text-sm">לא נמצאו עובדים</div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {filtered.map((u) => (
-            <div key={u.id} className="p-4 flex items-center gap-4" data-testid={`user-row-${u.id}`}>
-              <div className="relative shrink-0">
-                <Avatar className="w-11 h-11">
-                  <AvatarImage src={u.profileImageUrl ?? undefined} />
-                  <AvatarFallback className="bg-primary/20 text-primary font-bold">{getInitials(u)}</AvatarFallback>
-                </Avatar>
-                {u.isOnline && <span className="absolute bottom-0 left-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-card" />}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-foreground">{getDisplayName(u)}</span>
-                  {u.id === me.id && <Badge variant="outline" className="border-primary/40 text-primary text-xs">אתה</Badge>}
+            <Card key={u.id} className="bg-card border-card-border p-4 flex flex-col gap-3" data-testid={`user-row-${u.id}`}>
+              {/* Top row */}
+              <div className="flex items-start gap-3">
+                <div className="relative shrink-0">
+                  <Avatar className="w-12 h-12 border-2 border-border">
+                    <AvatarImage src={u.profileImageUrl ?? undefined} />
+                    <AvatarFallback className="bg-primary/20 text-primary font-black text-lg">{getInitials(u)}</AvatarFallback>
+                  </Avatar>
+                  <span className={`absolute bottom-0 left-0 w-3 h-3 rounded-full border-2 border-card ${u.isOnline ? "bg-emerald-500" : "bg-muted"}`} />
                 </div>
-                <div className="text-xs text-muted-foreground flex gap-2 flex-wrap mt-0.5">
-                  <span>{u.email}</span>
-                  <span>הצטרף: {formatDate(u.createdAt)}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-bold text-foreground text-sm leading-tight">{getDisplayName(u)}</span>
+                    {u.id === me.id && (
+                      <Badge className="bg-primary/20 text-primary border-primary/30 text-[10px] px-1.5 py-0">אתה</Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground truncate mt-0.5">{u.email}</p>
+                  <div className="flex items-center gap-1 mt-1">
+                    <Circle className={`w-1.5 h-1.5 fill-current ${u.isOnline ? "text-emerald-400" : "text-muted-foreground"}`} />
+                    <span className={`text-xs font-medium ${u.isOnline ? "text-emerald-400" : "text-muted-foreground"}`}>
+                      {u.isOnline ? "מחובר" : "לא מחובר"}
+                    </span>
+                  </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className={`text-xs font-medium flex items-center gap-1 ${u.isOnline ? "text-emerald-400" : "text-muted-foreground"}`}>
-                  <Circle className={`w-2 h-2 fill-current`} />
-                  {u.isOnline ? "מחובר" : "לא מחובר"}
-                </span>
-                {u.id !== me.id ? (
-                  <>
-                    <Select value={u.role} onValueChange={(role) => {
-                      updateRole.mutate({ id: u.id, role });
-                      toast({ title: `תפקיד עודכן ל-${role === "admin" ? "מנהל" : "עובד"}` });
-                    }}>
-                      <SelectTrigger className="w-28 bg-background border-input text-sm" data-testid={`select-role-${u.id}`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-popover border-popover-border">
-                        <SelectItem value="worker">עובד</SelectItem>
-                        <SelectItem value="admin">מנהל</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button size="icon" variant="outline" className="border-destructive/30 text-destructive shrink-0 h-9 w-9" data-testid={`button-delete-user-${u.id}`}>
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent className="bg-card border-card-border" dir="rtl">
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>מחיקת משתמש?</AlertDialogTitle>
-                          <AlertDialogDescription className="text-muted-foreground">
-                            האם אתה בטוח שברצונך למחוק את {getDisplayName(u)}? פעולה זו אינה הפיכה.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter className="flex-row-reverse">
-                          <AlertDialogAction className="bg-destructive text-destructive-foreground" onClick={() => deleteUser.mutate(u.id)}>
-                            מחק
-                          </AlertDialogAction>
-                          <AlertDialogCancel className="border-border">ביטול</AlertDialogCancel>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  </>
+
+              {/* Role badge */}
+              <div className="flex items-center gap-1.5">
+                {u.role === "admin" ? (
+                  <Badge className="bg-amber-900/30 text-amber-400 border-amber-700/40 text-xs gap-1">
+                    <Crown className="w-3 h-3" /> מנהל
+                  </Badge>
                 ) : (
-                  <Badge className="bg-primary/20 text-primary border-primary/30">
-                    {u.role === "admin" ? "מנהל" : "עובד"}
+                  <Badge className="bg-blue-900/30 text-blue-400 border-blue-700/40 text-xs gap-1">
+                    <Circle className="w-2 h-2 fill-current" /> עובד
                   </Badge>
                 )}
+                <span className="text-xs text-muted-foreground mr-auto">הצטרף {formatDate(u.createdAt)}</span>
               </div>
-            </div>
+
+              {/* Actions */}
+              {u.id !== me.id && (
+                <div className="flex items-center gap-2 pt-1 border-t border-border">
+                  <Select value={u.role} onValueChange={(role) => {
+                    updateRole.mutate({ id: u.id, role });
+                    toast({ title: `תפקיד עודכן ל-${role === "admin" ? "מנהל" : "עובד"}` });
+                  }}>
+                    <SelectTrigger className="flex-1 h-8 bg-background border-input text-xs" data-testid={`select-role-${u.id}`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-popover border-popover-border">
+                      <SelectItem value="worker">עובד</SelectItem>
+                      <SelectItem value="admin">מנהל</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button size="sm" variant="outline" className="h-8 border-destructive/30 text-destructive hover:bg-destructive/10" data-testid={`button-delete-user-${u.id}`}>
+                        <Trash2 className="w-3.5 h-3.5 ml-1" /> מחק
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent className="bg-card border-card-border" dir="rtl">
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>מחיקת משתמש?</AlertDialogTitle>
+                        <AlertDialogDescription className="text-muted-foreground">
+                          האם אתה בטוח שברצונך למחוק את {getDisplayName(u)}? פעולה זו אינה הפיכה.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter className="flex-row-reverse">
+                        <AlertDialogAction className="bg-destructive text-destructive-foreground" onClick={() => deleteUser.mutate(u.id)}>מחק</AlertDialogAction>
+                        <AlertDialogCancel className="border-border">ביטול</AlertDialogCancel>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
+              )}
+            </Card>
           ))}
         </div>
-      </Card>
+      )}
     </div>
   );
 }

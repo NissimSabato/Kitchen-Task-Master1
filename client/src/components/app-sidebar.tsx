@@ -21,6 +21,7 @@ import {
 import {
   ChefHat, LayoutDashboard, MessageCircle, ShieldCheck,
   Bell, LogOut, Circle, Flame, ClipboardList, UserCircle, Camera, Save, Download,
+  ClipboardCheck,
 } from "lucide-react";
 import type { User } from "@shared/schema";
 
@@ -303,32 +304,76 @@ export function AppSidebar() {
                     <Bell className="w-4 h-4" />
                     <span>התראות</span>
                     {unread > 0 && (
-                      <Badge className="ml-auto bg-destructive text-destructive-foreground text-xs px-1.5 py-0">
+                      <Badge className="mr-auto bg-destructive text-destructive-foreground text-xs min-w-[20px] h-5 flex items-center justify-center px-1.5">
                         {unread}
                       </Badge>
                     )}
                   </button>
                 </PopoverTrigger>
                 <PopoverContent
-                  className="w-80 bg-popover border-popover-border p-0 max-h-80 overflow-y-auto"
+                  className="w-88 bg-popover border-popover-border p-0 shadow-xl"
                   side="left"
                   align="start"
+                  style={{ width: "340px" }}
                 >
-                  <div className="p-3 border-b border-border font-bold text-sm text-foreground">
-                    התראות {unread > 0 && `(${unread} חדשות)`}
+                  {/* Header */}
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                    <div className="flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-primary" />
+                      <span className="font-bold text-sm text-foreground">התראות</span>
+                    </div>
+                    {(notifications?.length ?? 0) > 0 && (
+                      <Badge className={`text-xs px-2 py-0 ${unread > 0 ? "bg-destructive/20 text-destructive border-destructive/30" : "bg-muted text-muted-foreground border-border"}`}>
+                        {unread > 0 ? `${unread} חדשות` : "הכל נקרא"}
+                      </Badge>
+                    )}
                   </div>
-                  {notifications?.length === 0 ? (
-                    <div className="p-6 text-center text-muted-foreground text-sm">אין התראות</div>
-                  ) : (
-                    notifications?.map((n) => (
-                      <div
-                        key={n.id}
-                        className={`p-3 border-b border-border/50 text-sm ${!n.isRead ? "bg-primary/5" : ""}`}
-                      >
-                        <div className="font-semibold text-foreground">{n.title}</div>
-                        {n.body && <div className="text-muted-foreground text-xs mt-0.5 line-clamp-2">{n.body}</div>}
+
+                  {/* List */}
+                  <div className="max-h-[360px] overflow-y-auto divide-y divide-border/50">
+                    {!notifications?.length ? (
+                      <div className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
+                        <Bell className="w-8 h-8 opacity-20" />
+                        <span className="text-sm">אין התראות</span>
                       </div>
-                    ))
+                    ) : (
+                      notifications.map((n) => {
+                        const icon = n.type === "task"
+                          ? <ClipboardCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                          : <MessageCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />;
+                        return (
+                          <div
+                            key={n.id}
+                            className={`flex items-start gap-3 px-4 py-3 transition-colors ${!n.isRead ? "bg-primary/5 hover:bg-primary/8" : "hover:bg-muted/10"}`}
+                          >
+                            <div className="mt-0.5 w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-muted">
+                              {icon}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`text-xs font-semibold truncate ${!n.isRead ? "text-foreground" : "text-muted-foreground"}`}>
+                                  {n.title}
+                                </span>
+                                {!n.isRead && <span className="w-2 h-2 rounded-full bg-primary shrink-0" />}
+                              </div>
+                              {n.body && (
+                                <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 leading-relaxed">{n.body}</p>
+                              )}
+                              <span className="text-[10px] text-muted-foreground/60 mt-1 block">
+                                {new Date(n.createdAt).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Footer */}
+                  {(notifications?.length ?? 0) > 0 && (
+                    <div className="px-4 py-2 border-t border-border bg-muted/5">
+                      <span className="text-xs text-muted-foreground">{notifications?.length} התראות בסך הכל</span>
+                    </div>
                   )}
                 </PopoverContent>
               </Popover>
