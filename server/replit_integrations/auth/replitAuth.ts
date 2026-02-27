@@ -50,14 +50,25 @@ function updateUserSession(
   user.expires_at = user.claims?.exp;
 }
 
+const ADMIN_EMAILS = ["nissim05832@gmail.com"];
+
 async function upsertUser(claims: any) {
-  await authStorage.upsertUser({
+  const email = claims["email"];
+  const existing = await authStorage.getUser(claims["sub"]);
+  const userData: any = {
     id: claims["sub"],
-    email: claims["email"],
+    email,
     firstName: claims["first_name"],
     lastName: claims["last_name"],
     profileImageUrl: claims["profile_image_url"],
-  });
+  };
+  if (!existing && ADMIN_EMAILS.includes(email)) {
+    userData.role = "admin";
+  }
+  await authStorage.upsertUser(userData);
+  if (existing && existing.role !== "admin" && ADMIN_EMAILS.includes(email ?? "")) {
+    await authStorage.upsertUser({ ...userData, role: "admin" });
+  }
 }
 
 export async function setupAuth(app: Express) {
