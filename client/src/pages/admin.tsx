@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -312,13 +312,13 @@ function TaskFormDialog({ open, onClose, task, users }: { open: boolean; onClose
     defaultValues: { title: "", description: "", priority: "medium", category: "prep", timeEstimate: "", assignedTo: "" },
   });
 
-  useState(() => {
+  useEffect(() => {
     if (task) {
       reset({ title: task.title, description: task.description ?? "", priority: task.priority, category: task.category, timeEstimate: task.timeEstimate ? String(task.timeEstimate) : "", assignedTo: task.assignedTo ?? "" });
     } else {
       reset({ title: "", description: "", priority: "medium", category: "prep", timeEstimate: "", assignedTo: "" });
     }
-  });
+  }, [task, open]);
 
   const onSubmit = (data: any) => {
     const payload = { ...data, timeEstimate: data.timeEstimate ? Number(data.timeEstimate) : undefined, assignedTo: data.assignedTo || undefined };
