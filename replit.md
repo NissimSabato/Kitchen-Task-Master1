@@ -5,10 +5,11 @@
 This is a full-stack Hebrew-language Kitchen Display System (KDS) web application for managing kitchen operations. It provides real-time task management, internal team chat, and worker administration. The UI is entirely in Hebrew with RTL layout.
 
 **Core Features:**
-- **KDS Dashboard** – Kitchen tasks displayed as cards with status columns (new → in_progress → done), priority levels (including a "crazy/שירות" mode with animations), categories (prep/cook/clean/other), and elapsed timers
+- **KDS Dashboard** – Kitchen tasks displayed as cards with status columns (new → in_progress → done), priority levels (including a "crazy" mode with animations), categories (prep/cook/clean/other), and elapsed timers
 - **Internal Chat** – Direct messaging between team members with real-time updates
-- **Admin Panel** – User management, role assignment (admin/worker), online status tracking
+- **Full Admin Panel** – 7-tab management panel (dashboard, workers, tasks, chat, stats, activity log, settings); charts via Recharts, broadcast messages, task assignment
 - **Notifications** – In-app notification system for messages and task events
+- **Activity Log** – Persistent audit log of all admin actions (create/delete tasks, change roles, broadcasts)
 
 ## User Preferences
 
@@ -53,6 +54,7 @@ Preferred communication style: Simple, everyday language.
   - `tasks` – Serial PK, title, description, status (new/in_progress/done), priority (low/medium/high/crazy), category (prep/cook/clean/other), timeEstimate (minutes), assignedTo, createdBy, timestamps
   - `messages` – Direct messages between users with read status
   - `notifications` – Per-user notification records
+  - `activityLogs` – Admin audit trail (action, userId, targetId, details, createdAt)
 - **Migrations**: Drizzle Kit, run with `npm run db:push`
 
 ### Shared Code

@@ -1,10 +1,11 @@
 import { db } from "./db";
 import {
-  tasks, users, messages, notifications,
+  tasks, users, messages, notifications, activityLogs,
   type Task, type InsertTask, type User, type UpsertUser,
   type Message, type InsertMessage, type Notification, type InsertNotification,
+  type ActivityLog, type InsertActivityLog,
 } from "@shared/schema";
-import { eq, and, or, desc } from "drizzle-orm";
+import { eq, and, or, desc, gte, lte } from "drizzle-orm";
 
 export interface IStorage {
   // Users
@@ -24,6 +25,7 @@ export interface IStorage {
 
   // Messages
   getConversation(userId1: string, userId2: string): Promise<Message[]>;
+  getAllMessages(): Promise<Message[]>;
   createMessage(message: InsertMessage): Promise<Message>;
   markMessagesRead(senderId: string, receiverId: string): Promise<void>;
   getUnreadCount(userId: string): Promise<number>;
@@ -32,6 +34,10 @@ export interface IStorage {
   getNotifications(userId: string): Promise<Notification[]>;
   createNotification(notification: InsertNotification): Promise<Notification>;
   markAllNotificationsRead(userId: string): Promise<void>;
+
+  // Activity Log
+  createLog(log: InsertActivityLog): Promise<ActivityLog>;
+  getLogs(limit?: number): Promise<ActivityLog[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -104,6 +110,10 @@ export class DatabaseStorage implements IStorage {
     ).orderBy(messages.createdAt);
   }
 
+  async getAllMessages(): Promise<Message[]> {
+    return await db.select().from(messages).orderBy(desc(messages.createdAt)).limit(500);
+  }
+
   async createMessage(message: InsertMessage): Promise<Message> {
     const [newMessage] = await db.insert(messages).values(message).returning();
     return newMessage;
@@ -137,6 +147,16 @@ export class DatabaseStorage implements IStorage {
 
   async markAllNotificationsRead(userId: string): Promise<void> {
     await db.update(notifications).set({ isRead: true }).where(eq(notifications.userId, userId));
+  }
+
+  // ===== Activity Logs =====
+  async createLog(log: InsertActivityLog): Promise<ActivityLog> {
+    const [entry] = await db.insert(activityLogs).values(log).returning();
+    return entry;
+  }
+
+  async getLogs(limit = 100): Promise<ActivityLog[]> {
+    return await db.select().from(activityLogs).orderBy(desc(activityLogs.createdAt)).limit(limit);
   }
 }
 

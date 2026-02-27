@@ -1,48 +1,964 @@
-import { useUsers, useUpdateUserRole, useDeleteUser } from "@/hooks/use-users";
+import { useState, useMemo } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { useTasks, useCreateTask, useUpdateTask, useDeleteTask } from "@/hooks/use-tasks";
+import { useUsers, useUpdateUserRole, useDeleteUser } from "@/hooks/use-users";
+import { useConversation, useSendMessage, useMarkRead } from "@/hooks/use-messages";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel,
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Users, Circle, ShieldCheck, Trash2, Crown } from "lucide-react";
-import type { User } from "@shared/schema";
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, PieChart, Pie, Cell, Legend,
+} from "recharts";
+import {
+  ShieldCheck, Users, Trash2, Crown, Circle, Search, Filter,
+  CheckCircle2, Flame, Clock, Zap, PlusCircle, Edit2, Send,
+  Megaphone, MessageCircle, BarChart2, ScrollText, Settings2,
+  LayoutDashboard, ChefHat, AlertTriangle, Activity,
+} from "lucide-react";
+import type { User, Task, ActivityLog } from "@shared/schema";
+import { useForm } from "react-hook-form";
+
+// ─── Helpers ───────────────────────────────────────────────────────────────
 
 function getInitials(u: User) {
   return `${u.firstName?.[0] ?? ""}${u.lastName?.[0] ?? ""}`.toUpperCase() || "?";
 }
-
 function getDisplayName(u: User) {
   if (u.firstName || u.lastName) return `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim();
   return u.email ?? "משתמש";
 }
+function formatDate(d: Date | string | null) {
+  if (!d) return "—";
+  return new Date(d).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+function dayLabel(offsetDays: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - offsetDays);
+  return d.toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit" });
+}
 
-export default function Admin() {
-  const { user: me } = useAuth();
-  const { data: users, isLoading } = useUsers();
+const STATUS_LABELS: Record<string, string> = { new: "חדשה", in_progress: "בביצוע", done: "הושלם" };
+const PRIORITY_LABELS: Record<string, string> = { low: "נמוכה", medium: "בינונית", high: "גבוהה", crazy: "מטורף" };
+const CATEGORY_LABELS: Record<string, string> = { prep: "הכנות", cook: "בישול", clean: "ניקיון", other: "אחר" };
+const PIE_COLORS = ["#6366f1", "#3b82f6", "#ef4444", "#f59e0b"];
+const ACTION_LABELS: Record<string, string> = {
+  create_task: "יצירת משימה", delete_task: "מחיקת משימה",
+  delete_user: "מחיקת משתמש", change_role: "שינוי תפקיד", broadcast: "שידור",
+};
+
+// ─── Dashboard Tab ─────────────────────────────────────────────────────────
+
+function DashboardTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const todayTasks = tasks.filter((t) => t.createdAt && new Date(t.createdAt) >= today);
+  const doneToday  = tasks.filter((t) => t.status === "done" && t.completedAt && new Date(t.completedAt) >= today);
+  const active     = tasks.filter((t) => t.status === "in_progress");
+  const online     = users.filter((u) => u.isOnline);
+
+  const doneTasks = tasks.filter((t) => t.status === "done" && t.startedAt && t.completedAt);
+  const avgMin = doneTasks.length > 0
+    ? Math.round(doneTasks.reduce((acc, t) => acc + (new Date(t.completedAt!).getTime() - new Date(t.startedAt!).getTime()) / 60000, 0) / doneTasks.length)
+    : null;
+
+  // Tasks by day (last 7 days)
+  const byDay = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(); date.setDate(date.getDate() - (6 - i)); date.setHours(0, 0, 0, 0);
+    const next = new Date(date); next.setDate(date.getDate() + 1);
+    return {
+      day: date.toLocaleDateString("he-IL", { weekday: "short" }),
+      חדשות: tasks.filter((t) => t.createdAt && new Date(t.createdAt) >= date && new Date(t.createdAt) < next).length,
+      הושלמו: tasks.filter((t) => t.completedAt && new Date(t.completedAt) >= date && new Date(t.completedAt) < next).length,
+    };
+  });
+
+  // Priority breakdown
+  const priorities = ["low", "medium", "high", "crazy"].map((p) => ({
+    name: PRIORITY_LABELS[p],
+    value: tasks.filter((t) => t.priority === p).length,
+  })).filter((p) => p.value > 0);
+
+  const stats = [
+    { label: "משימות היום",    value: todayTasks.length, icon: PlusCircle, color: "text-blue-400" },
+    { label: "הושלמו היום",    value: doneToday.length,  icon: CheckCircle2, color: "text-emerald-400" },
+    { label: "פעילות עכשיו",  value: active.length,     icon: Flame, color: "text-orange-400" },
+    { label: "עובדים מחוברים", value: online.length,     icon: Circle, color: "text-emerald-500" },
+    { label: "זמן ממוצע (דק')", value: avgMin ?? "—",    icon: Clock, color: "text-violet-400" },
+    { label: "סה\"כ משימות",    value: tasks.length,     icon: ChefHat, color: "text-primary" },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        {stats.map((s) => (
+          <Card key={s.label} className="p-4 bg-card border-card-border text-center">
+            <s.icon className={`w-5 h-5 mx-auto mb-1 ${s.color}`} />
+            <div className={`text-2xl font-black ${s.color}`}>{s.value}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">{s.label}</div>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="p-4 bg-card border-card-border">
+          <h3 className="font-bold text-sm text-foreground mb-3">משימות לפי יום (7 ימים אחרונים)</h3>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={byDay} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="day" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+              <YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} allowDecimals={false} />
+              <Tooltip contentStyle={{ backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, color: "hsl(var(--foreground))" }} />
+              <Bar dataKey="חדשות" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="הושלמו" fill="#22c55e" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </Card>
+
+        <Card className="p-4 bg-card border-card-border">
+          <h3 className="font-bold text-sm text-foreground mb-3">התפלגות עדיפויות</h3>
+          {priorities.length === 0 ? (
+            <div className="h-48 flex items-center justify-center text-muted-foreground text-sm">אין נתונים</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={200}>
+              <PieChart>
+                <Pie data={priorities} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name} (${value})`}>
+                  {priorities.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                </Pie>
+                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, color: "hsl(var(--foreground))" }} />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
+        </Card>
+      </div>
+
+      {/* Online workers */}
+      <Card className="p-4 bg-card border-card-border">
+        <h3 className="font-bold text-sm text-foreground mb-3">עובדים מחוברים ({online.length})</h3>
+        {online.length === 0 ? (
+          <p className="text-muted-foreground text-sm">אף אחד לא מחובר כרגע</p>
+        ) : (
+          <div className="flex flex-wrap gap-3">
+            {online.map((u) => (
+              <div key={u.id} className="flex items-center gap-2 bg-emerald-950/40 border border-emerald-800/40 rounded-lg px-3 py-2">
+                <Avatar className="w-7 h-7">
+                  <AvatarImage src={u.profileImageUrl ?? undefined} />
+                  <AvatarFallback className="bg-primary/20 text-primary text-xs">{getInitials(u)}</AvatarFallback>
+                </Avatar>
+                <span className="text-sm font-medium text-foreground">{getDisplayName(u)}</span>
+                <Circle className="w-2 h-2 fill-emerald-500 text-emerald-500" />
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+// ─── Workers Tab ───────────────────────────────────────────────────────────
+
+function WorkersTab({ users, me }: { users: User[]; me: User }) {
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const updateRole = useUpdateUserRole();
   const deleteUser = useDeleteUser();
+  const { toast } = useToast();
 
-  const totalUsers = users?.length ?? 0;
-  const onlineCount = users?.filter((u) => u.isOnline).length ?? 0;
-  const adminCount = users?.filter((u) => u.role === "admin").length ?? 0;
+  const filtered = users.filter((u) => {
+    const matchSearch = !search || getDisplayName(u).includes(search) || (u.email ?? "").includes(search);
+    const matchRole = roleFilter === "all" || u.role === roleFilter;
+    const matchStatus = statusFilter === "all" || (statusFilter === "online" ? u.isOnline : !u.isOnline);
+    return matchSearch && matchRole && matchStatus;
+  });
 
-  if (isLoading) {
+  return (
+    <div className="space-y-4">
+      {/* Filters */}
+      <div className="flex flex-wrap gap-3">
+        <div className="relative flex-1 min-w-48">
+          <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="חיפוש עובד..." className="pr-9 bg-background border-input" data-testid="input-worker-search" />
+        </div>
+        <Select value={roleFilter} onValueChange={setRoleFilter}>
+          <SelectTrigger className="w-36 bg-background border-input" data-testid="select-role-filter">
+            <SelectValue placeholder="תפקיד" />
+          </SelectTrigger>
+          <SelectContent className="bg-popover border-popover-border">
+            <SelectItem value="all">כל התפקידים</SelectItem>
+            <SelectItem value="admin">מנהל</SelectItem>
+            <SelectItem value="worker">עובד</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-36 bg-background border-input">
+            <SelectValue placeholder="סטטוס" />
+          </SelectTrigger>
+          <SelectContent className="bg-popover border-popover-border">
+            <SelectItem value="all">כולם</SelectItem>
+            <SelectItem value="online">מחוברים</SelectItem>
+            <SelectItem value="offline">לא מחוברים</SelectItem>
+          </SelectContent>
+        </Select>
+        <Badge variant="outline" className="border-border text-muted-foreground py-2">{filtered.length} עובדים</Badge>
+      </div>
+
+      {/* Table */}
+      <Card className="bg-card border-card-border overflow-hidden">
+        <div className="divide-y divide-border">
+          {filtered.length === 0 && (
+            <div className="p-8 text-center text-muted-foreground">לא נמצאו עובדים</div>
+          )}
+          {filtered.map((u) => (
+            <div key={u.id} className="p-4 flex items-center gap-4" data-testid={`user-row-${u.id}`}>
+              <div className="relative shrink-0">
+                <Avatar className="w-11 h-11">
+                  <AvatarImage src={u.profileImageUrl ?? undefined} />
+                  <AvatarFallback className="bg-primary/20 text-primary font-bold">{getInitials(u)}</AvatarFallback>
+                </Avatar>
+                {u.isOnline && <span className="absolute bottom-0 left-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-card" />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-semibold text-foreground">{getDisplayName(u)}</span>
+                  {u.id === me.id && <Badge variant="outline" className="border-primary/40 text-primary text-xs">אתה</Badge>}
+                </div>
+                <div className="text-xs text-muted-foreground flex gap-2 flex-wrap mt-0.5">
+                  <span>{u.email}</span>
+                  <span>הצטרף: {formatDate(u.createdAt)}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className={`text-xs font-medium flex items-center gap-1 ${u.isOnline ? "text-emerald-400" : "text-muted-foreground"}`}>
+                  <Circle className={`w-2 h-2 fill-current`} />
+                  {u.isOnline ? "מחובר" : "לא מחובר"}
+                </span>
+                {u.id !== me.id ? (
+                  <>
+                    <Select value={u.role} onValueChange={(role) => {
+                      updateRole.mutate({ id: u.id, role });
+                      toast({ title: `תפקיד עודכן ל-${role === "admin" ? "מנהל" : "עובד"}` });
+                    }}>
+                      <SelectTrigger className="w-28 bg-background border-input text-sm" data-testid={`select-role-${u.id}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-popover border-popover-border">
+                        <SelectItem value="worker">עובד</SelectItem>
+                        <SelectItem value="admin">מנהל</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button size="icon" variant="outline" className="border-destructive/30 text-destructive shrink-0 h-9 w-9" data-testid={`button-delete-user-${u.id}`}>
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent className="bg-card border-card-border" dir="rtl">
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>מחיקת משתמש?</AlertDialogTitle>
+                          <AlertDialogDescription className="text-muted-foreground">
+                            האם אתה בטוח שברצונך למחוק את {getDisplayName(u)}? פעולה זו אינה הפיכה.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter className="flex-row-reverse">
+                          <AlertDialogAction className="bg-destructive text-destructive-foreground" onClick={() => deleteUser.mutate(u.id)}>
+                            מחק
+                          </AlertDialogAction>
+                          <AlertDialogCancel className="border-border">ביטול</AlertDialogCancel>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </>
+                ) : (
+                  <Badge className="bg-primary/20 text-primary border-primary/30">
+                    {u.role === "admin" ? "מנהל" : "עובד"}
+                  </Badge>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ─── Task Form Dialog ──────────────────────────────────────────────────────
+
+function TaskFormDialog({ open, onClose, task, users }: { open: boolean; onClose: () => void; task: Task | null; users: User[] }) {
+  const createTask = useCreateTask();
+  const updateTask = useUpdateTask();
+  const { register, handleSubmit, reset, setValue, watch } = useForm({
+    defaultValues: { title: "", description: "", priority: "medium", category: "prep", timeEstimate: "", assignedTo: "" },
+  });
+
+  useState(() => {
+    if (task) {
+      reset({ title: task.title, description: task.description ?? "", priority: task.priority, category: task.category, timeEstimate: task.timeEstimate ? String(task.timeEstimate) : "", assignedTo: task.assignedTo ?? "" });
+    } else {
+      reset({ title: "", description: "", priority: "medium", category: "prep", timeEstimate: "", assignedTo: "" });
+    }
+  });
+
+  const onSubmit = (data: any) => {
+    const payload = { ...data, timeEstimate: data.timeEstimate ? Number(data.timeEstimate) : undefined, assignedTo: data.assignedTo || undefined };
+    if (task) {
+      updateTask.mutate({ id: task.id, ...payload } as any, { onSuccess: onClose });
+    } else {
+      createTask.mutate({ ...payload, status: "new" } as any, { onSuccess: onClose });
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="bg-card border-card-border text-foreground max-w-md" dir="rtl">
+        <DialogHeader>
+          <DialogTitle>{task ? "עריכת משימה" : "משימה חדשה"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
+          <div>
+            <Label>כותרת *</Label>
+            <Input {...register("title", { required: true })} placeholder="מה צריך לעשות?" className="bg-background border-input mt-1" data-testid="input-admin-task-title" />
+          </div>
+          <div>
+            <Label>תיאור</Label>
+            <Textarea {...register("description")} placeholder="פרטים..." className="bg-background border-input mt-1 resize-none" rows={2} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label>עדיפות</Label>
+              <Select defaultValue={watch("priority")} onValueChange={(v) => setValue("priority", v)}>
+                <SelectTrigger className="bg-background border-input mt-1"><SelectValue /></SelectTrigger>
+                <SelectContent className="bg-popover border-popover-border">
+                  <SelectItem value="low">נמוכה</SelectItem>
+                  <SelectItem value="medium">בינונית</SelectItem>
+                  <SelectItem value="high">גבוהה</SelectItem>
+                  <SelectItem value="crazy">מטורף!!!</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>קטגוריה</Label>
+              <Select defaultValue={watch("category")} onValueChange={(v) => setValue("category", v)}>
+                <SelectTrigger className="bg-background border-input mt-1"><SelectValue /></SelectTrigger>
+                <SelectContent className="bg-popover border-popover-border">
+                  <SelectItem value="prep">הכנות</SelectItem>
+                  <SelectItem value="cook">בישול</SelectItem>
+                  <SelectItem value="clean">ניקיון</SelectItem>
+                  <SelectItem value="other">אחר</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label>זמן משוער (דק')</Label>
+              <Input type="number" {...register("timeEstimate")} placeholder="15" className="bg-background border-input mt-1" />
+            </div>
+            <div>
+              <Label>שיוך לעובד</Label>
+              <Select defaultValue={watch("assignedTo") || "none"} onValueChange={(v) => setValue("assignedTo", v === "none" ? "" : v)}>
+                <SelectTrigger className="bg-background border-input mt-1"><SelectValue placeholder="בחר עובד" /></SelectTrigger>
+                <SelectContent className="bg-popover border-popover-border">
+                  <SelectItem value="none">לא משויך</SelectItem>
+                  {users.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>{getDisplayName(u)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="flex gap-2 pt-2">
+            <Button type="submit" className="flex-1" disabled={createTask.isPending || updateTask.isPending} data-testid="button-save-admin-task">
+              {task ? "שמור שינויים" : "הוסף משימה"}
+            </Button>
+            <Button type="button" variant="outline" onClick={onClose} className="border-border">ביטול</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Tasks Tab ─────────────────────────────────────────────────────────────
+
+function TasksTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [priorityFilter, setPriorityFilter] = useState("all");
+  const [workerFilter, setWorkerFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [editTask, setEditTask] = useState<Task | null>(null);
+  const updateTask = useUpdateTask();
+  const deleteTask = useDeleteTask();
+
+  const usersMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
+
+  const filtered = tasks.filter((t) => {
+    const matchSearch = !search || t.title.includes(search);
+    const matchStatus = statusFilter === "all" || t.status === statusFilter;
+    const matchPriority = priorityFilter === "all" || t.priority === priorityFilter;
+    const matchWorker = workerFilter === "all" || t.assignedTo === workerFilter;
+    return matchSearch && matchStatus && matchPriority && matchWorker;
+  });
+
+  const priorityColor: Record<string, string> = {
+    low: "bg-slate-700 text-slate-200",
+    medium: "bg-blue-900 text-blue-200",
+    high: "bg-red-900 text-red-300",
+    crazy: "bg-yellow-500 text-black",
+  };
+  const statusColor: Record<string, string> = {
+    new: "bg-slate-700 text-slate-200",
+    in_progress: "bg-orange-900 text-orange-300",
+    done: "bg-emerald-900 text-emerald-300",
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-3">
+        <div className="relative flex-1 min-w-48">
+          <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="חיפוש משימה..." className="pr-9 bg-background border-input" data-testid="input-task-search" />
+        </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-32 bg-background border-input" data-testid="select-status-filter"><SelectValue /></SelectTrigger>
+          <SelectContent className="bg-popover border-popover-border">
+            <SelectItem value="all">כל הסטטוסים</SelectItem>
+            <SelectItem value="new">חדשה</SelectItem>
+            <SelectItem value="in_progress">בביצוע</SelectItem>
+            <SelectItem value="done">הושלם</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+          <SelectTrigger className="w-32 bg-background border-input"><SelectValue /></SelectTrigger>
+          <SelectContent className="bg-popover border-popover-border">
+            <SelectItem value="all">כל העדיפויות</SelectItem>
+            <SelectItem value="low">נמוכה</SelectItem>
+            <SelectItem value="medium">בינונית</SelectItem>
+            <SelectItem value="high">גבוהה</SelectItem>
+            <SelectItem value="crazy">מטורף</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={workerFilter} onValueChange={setWorkerFilter}>
+          <SelectTrigger className="w-36 bg-background border-input"><SelectValue /></SelectTrigger>
+          <SelectContent className="bg-popover border-popover-border">
+            <SelectItem value="all">כל העובדים</SelectItem>
+            {users.map((u) => <SelectItem key={u.id} value={u.id}>{getDisplayName(u)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Button onClick={() => { setEditTask(null); setFormOpen(true); }} data-testid="button-admin-new-task">
+          <PlusCircle className="w-4 h-4 ml-1" /> משימה חדשה
+        </Button>
+      </div>
+
+      <Card className="bg-card border-card-border overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="border-b border-border">
+              <tr className="text-muted-foreground text-right">
+                <th className="px-4 py-3 font-medium">כותרת</th>
+                <th className="px-4 py-3 font-medium">סטטוס</th>
+                <th className="px-4 py-3 font-medium">עדיפות</th>
+                <th className="px-4 py-3 font-medium">קטגוריה</th>
+                <th className="px-4 py-3 font-medium">עובד</th>
+                <th className="px-4 py-3 font-medium">נוצר</th>
+                <th className="px-4 py-3 font-medium">פעולות</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {filtered.length === 0 && (
+                <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">לא נמצאו משימות</td></tr>
+              )}
+              {filtered.map((t) => {
+                const assignee = t.assignedTo ? usersMap[t.assignedTo] : null;
+                return (
+                  <tr key={t.id} className="hover:bg-muted/20 transition-colors" data-testid={`admin-task-row-${t.id}`}>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-foreground max-w-48 truncate">{t.title}</div>
+                      {t.description && <div className="text-xs text-muted-foreground truncate max-w-48">{t.description}</div>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Select value={t.status} onValueChange={(status) => updateTask.mutate({ id: t.id, status } as any)}>
+                        <SelectTrigger className="h-7 w-28 text-xs border-0 p-1">
+                          <Badge className={`text-xs ${statusColor[t.status]}`}>{STATUS_LABELS[t.status]}</Badge>
+                        </SelectTrigger>
+                        <SelectContent className="bg-popover border-popover-border">
+                          <SelectItem value="new">חדשה</SelectItem>
+                          <SelectItem value="in_progress">בביצוע</SelectItem>
+                          <SelectItem value="done">הושלם</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge className={`text-xs border-0 ${priorityColor[t.priority]}`}>
+                        {t.priority === "crazy" && <Zap className="w-3 h-3 inline ml-0.5" />}
+                        {PRIORITY_LABELS[t.priority]}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">{CATEGORY_LABELS[t.category] ?? t.category}</td>
+                    <td className="px-4 py-3">
+                      {assignee ? (
+                        <div className="flex items-center gap-1.5">
+                          <Avatar className="w-6 h-6"><AvatarFallback className="text-xs bg-primary/20 text-primary">{getInitials(assignee)}</AvatarFallback></Avatar>
+                          <span className="text-xs">{getDisplayName(assignee)}</span>
+                        </div>
+                      ) : <span className="text-muted-foreground text-xs">—</span>}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground text-xs">{formatDate(t.createdAt)}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1">
+                        <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                          onClick={() => { setEditTask(t); setFormOpen(true); }} data-testid={`button-edit-task-${t.id}`}>
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </Button>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive/60 hover:text-destructive" data-testid={`button-admin-delete-task-${t.id}`}>
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent className="bg-card border-card-border" dir="rtl">
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>מחיקת משימה?</AlertDialogTitle>
+                              <AlertDialogDescription className="text-muted-foreground">
+                                האם למחוק את "{t.title}"? לא ניתן לבטל.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter className="flex-row-reverse">
+                              <AlertDialogAction className="bg-destructive text-destructive-foreground" onClick={() => deleteTask.mutate(t.id)}>מחק</AlertDialogAction>
+                              <AlertDialogCancel className="border-border">ביטול</AlertDialogCancel>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <TaskFormDialog open={formOpen} onClose={() => { setFormOpen(false); setEditTask(null); }} task={editTask} users={users} />
+    </div>
+  );
+}
+
+// ─── Chat Tab ──────────────────────────────────────────────────────────────
+
+function ChatTab({ users, me }: { users: User[]; me: User }) {
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [broadcastOpen, setBroadcastOpen] = useState(false);
+  const [broadcastText, setBroadcastText] = useState("");
+  const [newMsg, setNewMsg] = useState("");
+  const { data: conv } = useConversation(selectedUser?.id ?? null);
+  const sendMessage = useSendMessage();
+  const markRead = useMarkRead(selectedUser?.id ?? null);
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const otherUsers = users.filter((u) => u.id !== me.id);
+
+  const handleSend = () => {
+    if (!newMsg.trim() || !selectedUser) return;
+    sendMessage.mutate({ receiverId: selectedUser.id, text: newMsg.trim() }, {
+      onSuccess: () => { setNewMsg(""); qc.invalidateQueries({ queryKey: ["/api/messages", selectedUser.id] }); },
+    });
+  };
+
+  const handleBroadcast = async () => {
+    if (!broadcastText.trim()) return;
+    try {
+      const res = await apiRequest("POST", "/api/admin/broadcast", { text: broadcastText.trim() });
+      const data = await res.json();
+      toast({ title: `שידור נשלח ל-${data.recipients} עובדים!` });
+      setBroadcastText("");
+      setBroadcastOpen(false);
+    } catch {
+      toast({ title: "שגיאה בשליחת שידור", variant: "destructive" });
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h3 className="font-bold text-foreground">שיחות עם עובדים</h3>
+        <Button onClick={() => setBroadcastOpen(true)} className="bg-orange-600 hover:bg-orange-700" data-testid="button-broadcast">
+          <Megaphone className="w-4 h-4 ml-1" /> שידור לכולם
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-96">
+        {/* User list */}
+        <Card className="bg-card border-card-border overflow-y-auto">
+          {otherUsers.length === 0 && (
+            <div className="p-6 text-center text-muted-foreground text-sm">אין עובדים אחרים</div>
+          )}
+          {otherUsers.map((u) => (
+            <button
+              key={u.id}
+              className={`w-full p-3 flex items-center gap-3 hover:bg-muted/20 transition-colors border-b border-border/50 text-right ${selectedUser?.id === u.id ? "bg-primary/10" : ""}`}
+              onClick={() => { setSelectedUser(u); markRead.mutate(); }}
+              data-testid={`button-chat-user-${u.id}`}
+            >
+              <div className="relative shrink-0">
+                <Avatar className="w-9 h-9">
+                  <AvatarImage src={u.profileImageUrl ?? undefined} />
+                  <AvatarFallback className="bg-primary/20 text-primary text-sm">{getInitials(u)}</AvatarFallback>
+                </Avatar>
+                {u.isOnline && <span className="absolute bottom-0 left-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-card" />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium text-foreground truncate">{getDisplayName(u)}</div>
+                <div className="text-xs text-muted-foreground">{u.isOnline ? "מחובר" : "לא מחובר"}</div>
+              </div>
+            </button>
+          ))}
+        </Card>
+
+        {/* Conversation */}
+        <Card className="bg-card border-card-border col-span-2 flex flex-col overflow-hidden">
+          {!selectedUser ? (
+            <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
+              <div className="text-center">
+                <MessageCircle className="w-10 h-10 mx-auto mb-2 opacity-30" />
+                בחר עובד לצפייה בשיחה
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="p-3 border-b border-border flex items-center gap-2">
+                <Avatar className="w-7 h-7"><AvatarFallback className="bg-primary/20 text-primary text-xs">{getInitials(selectedUser)}</AvatarFallback></Avatar>
+                <span className="font-semibold text-sm text-foreground">{getDisplayName(selectedUser)}</span>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                {conv?.length === 0 && <div className="text-center text-muted-foreground text-sm py-4">אין הודעות עדיין</div>}
+                {conv?.map((msg) => (
+                  <div key={msg.id} className={`flex ${msg.senderId === me.id ? "justify-start" : "justify-end"}`}>
+                    <div className={`max-w-xs px-3 py-2 rounded-xl text-sm ${msg.senderId === me.id ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>
+                      {msg.text}
+                      <div className="text-xs opacity-60 mt-0.5">{formatDate(msg.createdAt)}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="p-3 border-t border-border flex gap-2">
+                <Input value={newMsg} onChange={(e) => setNewMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()} placeholder="כתוב הודעה..." className="bg-background border-input" data-testid="input-admin-message" />
+                <Button onClick={handleSend} disabled={!newMsg.trim()} size="icon" data-testid="button-send-admin-message">
+                  <Send className="w-4 h-4" />
+                </Button>
+              </div>
+            </>
+          )}
+        </Card>
+      </div>
+
+      {/* Broadcast Dialog */}
+      <Dialog open={broadcastOpen} onOpenChange={setBroadcastOpen}>
+        <DialogContent className="bg-card border-card-border" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Megaphone className="w-5 h-5 text-orange-400" /> שידור לכל העובדים
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">ההודעה תישלח כהתראה וכהודעת צ'אט לכל העובדים במערכת.</p>
+            <Textarea value={broadcastText} onChange={(e) => setBroadcastText(e.target.value)} placeholder="כתוב הודעת שידור..." className="bg-background border-input resize-none" rows={4} data-testid="input-broadcast-text" />
+            <div className="flex gap-2">
+              <Button onClick={handleBroadcast} disabled={!broadcastText.trim()} className="flex-1 bg-orange-600 hover:bg-orange-700" data-testid="button-confirm-broadcast">
+                <Megaphone className="w-4 h-4 ml-1" /> שלח שידור
+              </Button>
+              <Button variant="outline" onClick={() => setBroadcastOpen(false)} className="border-border">ביטול</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// ─── Statistics Tab ────────────────────────────────────────────────────────
+
+function StatsTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
+  const usersMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
+
+  // Tasks by day (last 14 days)
+  const byDay = Array.from({ length: 14 }, (_, i) => {
+    const date = new Date(); date.setDate(date.getDate() - (13 - i)); date.setHours(0, 0, 0, 0);
+    const next = new Date(date); next.setDate(date.getDate() + 1);
+    return {
+      day: date.toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit" }),
+      משימות: tasks.filter((t) => t.createdAt && new Date(t.createdAt) >= date && new Date(t.createdAt) < next).length,
+    };
+  });
+
+  // Worker performance
+  const workerStats = users.map((u) => ({
+    name: getDisplayName(u).slice(0, 10),
+    הושלמו: tasks.filter((t) => t.assignedTo === u.id && t.status === "done").length,
+    פעילות: tasks.filter((t) => t.assignedTo === u.id).length,
+  })).filter((w) => w.פעילות > 0);
+
+  // Status breakdown
+  const statusData = ["new", "in_progress", "done"].map((s) => ({
+    name: STATUS_LABELS[s],
+    value: tasks.filter((t) => t.status === s).length,
+  })).filter((s) => s.value > 0);
+
+  // Category breakdown
+  const categoryData = ["prep", "cook", "clean", "other"].map((c) => ({
+    name: CATEGORY_LABELS[c],
+    value: tasks.filter((t) => t.category === c).length,
+  })).filter((c) => c.value > 0);
+
+  return (
+    <div className="space-y-4">
+      <Card className="p-4 bg-card border-card-border">
+        <h3 className="font-bold text-sm text-foreground mb-3">משימות לפי יום (14 ימים)</h3>
+        <ResponsiveContainer width="100%" height={220}>
+          <BarChart data={byDay} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+            <XAxis dataKey="day" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} />
+            <YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} allowDecimals={false} />
+            <Tooltip contentStyle={{ backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, color: "hsl(var(--foreground))" }} />
+            <Bar dataKey="משימות" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="p-4 bg-card border-card-border">
+          <h3 className="font-bold text-sm text-foreground mb-3">ביצועי עובדים</h3>
+          {workerStats.length === 0 ? (
+            <div className="h-48 flex items-center justify-center text-muted-foreground text-sm">אין עובדים משויכים למשימות</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={workerStats} layout="vertical" margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis type="number" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} allowDecimals={false} />
+                <YAxis dataKey="name" type="category" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} width={70} />
+                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, color: "hsl(var(--foreground))" }} />
+                <Bar dataKey="הושלמו" fill="#22c55e" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="פעילות" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </Card>
+
+        <Card className="p-4 bg-card border-card-border">
+          <h3 className="font-bold text-sm text-foreground mb-3">התפלגות לפי קטגוריה</h3>
+          {categoryData.length === 0 ? (
+            <div className="h-48 flex items-center justify-center text-muted-foreground text-sm">אין נתונים</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={200}>
+              <PieChart>
+                <Pie data={categoryData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name} (${value})`}>
+                  {categoryData.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                </Pie>
+                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, color: "hsl(var(--foreground))" }} />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
+        </Card>
+      </div>
+
+      {/* Status + Category stats */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {["new", "in_progress", "done"].map((s) => (
+          <Card key={s} className="p-4 bg-card border-card-border text-center">
+            <div className="text-2xl font-black text-foreground">{tasks.filter((t) => t.status === s).length}</div>
+            <div className="text-xs text-muted-foreground">{STATUS_LABELS[s]}</div>
+          </Card>
+        ))}
+        <Card className="p-4 bg-card border-card-border text-center">
+          <div className="text-2xl font-black text-primary">{tasks.length}</div>
+          <div className="text-xs text-muted-foreground">סה"כ</div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// ─── Logs Tab ──────────────────────────────────────────────────────────────
+
+function LogsTab({ users }: { users: User[] }) {
+  const usersMap = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
+  const { data: logs, isLoading } = useQuery<ActivityLog[]>({
+    queryKey: ["/api/admin/logs"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/logs", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+    refetchInterval: 30000,
+  });
+
+  const actionIcon: Record<string, any> = {
+    create_task: PlusCircle,
+    delete_task: Trash2,
+    delete_user: Trash2,
+    change_role: Crown,
+    broadcast: Megaphone,
+  };
+  const actionColor: Record<string, string> = {
+    create_task: "text-emerald-400",
+    delete_task: "text-red-400",
+    delete_user: "text-red-500",
+    change_role: "text-blue-400",
+    broadcast: "text-orange-400",
+  };
+
+  if (isLoading) return <div className="space-y-2">{[1,2,3,4,5].map((i) => <Skeleton key={i} className="h-14 w-full rounded-lg" />)}</div>;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="font-bold text-foreground">יומן פעילות ({logs?.length ?? 0} רשומות)</h3>
+      </div>
+      <Card className="bg-card border-card-border overflow-hidden">
+        {logs?.length === 0 && (
+          <div className="p-10 text-center text-muted-foreground">
+            <ScrollText className="w-10 h-10 mx-auto mb-2 opacity-30" />
+            אין פעילות מתועדת עדיין
+          </div>
+        )}
+        <div className="divide-y divide-border max-h-[500px] overflow-y-auto">
+          {logs?.map((log) => {
+            const u = log.userId ? usersMap[log.userId] : null;
+            const Icon = actionIcon[log.action] ?? Activity;
+            const color = actionColor[log.action] ?? "text-muted-foreground";
+            return (
+              <div key={log.id} className="p-4 flex items-center gap-4" data-testid={`log-row-${log.id}`}>
+                <div className={`w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0 ${color}`}>
+                  <Icon className="w-4 h-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className={`font-semibold text-sm ${color}`}>{ACTION_LABELS[log.action] ?? log.action}</div>
+                  {log.details && <div className="text-xs text-muted-foreground truncate">{log.details}</div>}
+                </div>
+                <div className="text-right shrink-0">
+                  {u && <div className="text-xs text-foreground">{getDisplayName(u)}</div>}
+                  <div className="text-xs text-muted-foreground">{formatDate(log.createdAt)}</div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ─── Settings Tab ──────────────────────────────────────────────────────────
+
+function SettingsTab() {
+  const [sound, setSound] = useState(() => localStorage.getItem("kds_sound") !== "false");
+  const [timer, setTimer] = useState(() => localStorage.getItem("kds_timer") !== "false");
+  const [notifs, setNotifs] = useState(() => localStorage.getItem("kds_notifs") !== "false");
+  const { toast } = useToast();
+
+  const toggle = (key: string, value: boolean, setter: (v: boolean) => void) => {
+    setter(value);
+    localStorage.setItem(key, String(value));
+    toast({ title: `הגדרה עודכנה` });
+  };
+
+  const settings = [
+    { key: "kds_sound",  label: "צלילי התראה",       desc: "השמע צליל בעת קבלת הודעה חדשה",  value: sound,  setter: setSound  },
+    { key: "kds_timer",  label: "טיימר בזמן אמת",    desc: "הצג טיימר פעיל על משימות בביצוע", value: timer,  setter: setTimer  },
+    { key: "kds_notifs", label: "התראות מוקפצות",    desc: "הצג התראות בזמן עבודה",           value: notifs, setter: setNotifs },
+  ];
+
+  return (
+    <div className="space-y-4 max-w-xl">
+      <Card className="bg-card border-card-border divide-y divide-border overflow-hidden">
+        {settings.map((s) => (
+          <div key={s.key} className="p-4 flex items-center justify-between gap-4">
+            <div>
+              <div className="font-semibold text-foreground text-sm">{s.label}</div>
+              <div className="text-xs text-muted-foreground mt-0.5">{s.desc}</div>
+            </div>
+            <Switch checked={s.value} onCheckedChange={(v) => toggle(s.key, v, s.setter)} data-testid={`toggle-${s.key}`} />
+          </div>
+        ))}
+      </Card>
+
+      <Card className="p-4 bg-card border-card-border">
+        <h3 className="font-bold text-sm text-foreground mb-2">מידע על המערכת</h3>
+        <div className="text-xs text-muted-foreground space-y-1">
+          <div>גרסה: 2.0.0</div>
+          <div>מסד נתונים: PostgreSQL</div>
+          <div>עדכונים: בזמן אמת (WebSocket)</div>
+          <div>אימות: Replit Auth (OIDC)</div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ─── Main Admin Page ───────────────────────────────────────────────────────
+
+export default function Admin() {
+  const { user: authUser } = useAuth();
+  const [, setLocation] = useLocation();
+  const { data: tasks = [], isLoading: tasksLoading } = useTasks();
+  const { data: users = [], isLoading: usersLoading } = useUsers();
+
+  const me = users.find((u) => u.id === (authUser as any)?.id);
+
+  if (tasksLoading || usersLoading) {
     return (
-      <div className="p-6 space-y-4">
-        <Skeleton className="h-8 w-48" />
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => <Skeleton key={i} className="h-20 w-full rounded-xl" />)}
+      <div className="p-6 space-y-4" dir="rtl">
+        <Skeleton className="h-10 w-64" />
+        <div className="grid grid-cols-3 gap-3">
+          {[1,2,3,4,5,6].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
         </div>
       </div>
     );
   }
+
+  if (!me || me.role !== "admin") {
+    return (
+      <div className="flex flex-col items-center justify-center h-full gap-4 p-6" dir="rtl">
+        <AlertTriangle className="w-12 h-12 text-destructive" />
+        <h2 className="text-xl font-bold text-foreground">גישה אסורה</h2>
+        <p className="text-muted-foreground text-sm">רק מנהלים יכולים לגשת לפאנל זה</p>
+        <Button onClick={() => setLocation("/")}>חזרה לדשבורד</Button>
+      </div>
+    );
+  }
+
+  const tabs = [
+    { value: "dashboard", label: "דשבורד",      icon: LayoutDashboard },
+    { value: "workers",   label: "עובדים",       icon: Users },
+    { value: "tasks",     label: "משימות",       icon: ChefHat },
+    { value: "chat",      label: "צ'אט",         icon: MessageCircle },
+    { value: "stats",     label: "סטטיסטיקות",  icon: BarChart2 },
+    { value: "logs",      label: "יומן",         icon: ScrollText },
+    { value: "settings",  label: "הגדרות",       icon: Settings2 },
+  ];
 
   return (
     <div className="p-4 lg:p-6 h-full overflow-auto" dir="rtl">
@@ -53,116 +969,47 @@ export default function Admin() {
         </div>
         <div>
           <h1 className="text-xl font-black text-foreground">פאנל מנהל</h1>
-          <p className="text-xs text-muted-foreground">ניהול עובדים והרשאות</p>
+          <p className="text-xs text-muted-foreground">ניהול מלא של מערכת המטבח</p>
         </div>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-3 mb-6">
-        {[
-          { label: "סה\"כ עובדים", value: totalUsers, icon: Users, color: "text-blue-400" },
-          { label: "מחוברים עכשיו", value: onlineCount, icon: Circle, color: "text-emerald-400" },
-          { label: "מנהלים", value: adminCount, icon: Crown, color: "text-primary" },
-        ].map((s) => (
-          <Card key={s.label} className="p-4 bg-card border-card-border text-center">
-            <s.icon className={`w-5 h-5 mx-auto mb-1 ${s.color}`} />
-            <div className={`text-2xl font-black ${s.color}`}>{s.value}</div>
-            <div className="text-xs text-muted-foreground">{s.label}</div>
-          </Card>
-        ))}
-      </div>
-
-      {/* Users list */}
-      <Card className="bg-card border-card-border overflow-hidden">
-        <div className="p-4 border-b border-border flex items-center gap-2">
-          <Users className="w-4 h-4 text-muted-foreground" />
-          <h2 className="font-bold text-foreground">כל המשתמשים</h2>
-        </div>
-
-        <div className="divide-y divide-border">
-          {users?.map((u) => (
-            <div key={u.id} className="p-4 flex items-center gap-4" data-testid={`user-row-${u.id}`}>
-              {/* Avatar */}
-              <div className="relative shrink-0">
-                <Avatar className="w-11 h-11">
-                  <AvatarImage src={u.profileImageUrl ?? undefined} />
-                  <AvatarFallback className="bg-primary/20 text-primary font-bold">
-                    {getInitials(u)}
-                  </AvatarFallback>
-                </Avatar>
-                {u.isOnline && (
-                  <span className="absolute bottom-0 left-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-card" />
-                )}
-              </div>
-
-              {/* Info */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-foreground truncate">{getDisplayName(u)}</span>
-                  {u.id === me?.id && (
-                    <Badge variant="outline" className="border-primary/40 text-primary text-xs">אתה</Badge>
-                  )}
-                </div>
-                <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
-                  <span>{u.email}</span>
-                  <span className="flex items-center gap-1">
-                    <Circle className={`w-1.5 h-1.5 fill-current ${u.isOnline ? "text-emerald-500" : "text-slate-500"}`} />
-                    {u.isOnline ? "מחובר" : "לא מחובר"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Role selector */}
-              {u.id !== me?.id ? (
-                <Select
-                  value={u.role}
-                  onValueChange={(role) => updateRole.mutate({ id: u.id, role })}
-                >
-                  <SelectTrigger className="w-28 bg-background border-input text-sm" data-testid={`select-role-${u.id}`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover border-popover-border">
-                    <SelectItem value="worker">עובד</SelectItem>
-                    <SelectItem value="admin">מנהל</SelectItem>
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Badge className="bg-primary/20 text-primary border-primary/30 text-sm">
-                  {u.role === "admin" ? "מנהל" : "עובד"}
-                </Badge>
-              )}
-
-              {/* Delete */}
-              {u.id !== me?.id && (
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button size="icon" variant="outline" className="border-destructive/30 text-destructive shrink-0" data-testid={`button-delete-user-${u.id}`}>
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent className="bg-card border-card-border" dir="rtl">
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>מחיקת משתמש?</AlertDialogTitle>
-                      <AlertDialogDescription className="text-muted-foreground">
-                        האם אתה בטוח שברצונך למחוק את {getDisplayName(u)}? לא ניתן לבטל פעולה זו.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter className="flex-row-reverse">
-                      <AlertDialogAction
-                        className="bg-destructive text-destructive-foreground"
-                        onClick={() => deleteUser.mutate(u.id)}
-                      >
-                        מחק
-                      </AlertDialogAction>
-                      <AlertDialogCancel className="border-border">ביטול</AlertDialogCancel>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              )}
-            </div>
+      <Tabs defaultValue="dashboard" dir="rtl">
+        <TabsList className="flex flex-wrap h-auto gap-1 bg-muted/40 p-1 rounded-xl mb-6">
+          {tabs.map((t) => (
+            <TabsTrigger
+              key={t.value}
+              value={t.value}
+              className="flex items-center gap-1.5 data-[state=active]:bg-card data-[state=active]:shadow-sm rounded-lg text-sm"
+              data-testid={`admin-tab-${t.value}`}
+            >
+              <t.icon className="w-3.5 h-3.5" />
+              {t.label}
+            </TabsTrigger>
           ))}
-        </div>
-      </Card>
+        </TabsList>
+
+        <TabsContent value="dashboard">
+          <DashboardTab tasks={tasks} users={users} />
+        </TabsContent>
+        <TabsContent value="workers">
+          <WorkersTab users={users} me={me} />
+        </TabsContent>
+        <TabsContent value="tasks">
+          <TasksTab tasks={tasks} users={users} />
+        </TabsContent>
+        <TabsContent value="chat">
+          <ChatTab users={users} me={me} />
+        </TabsContent>
+        <TabsContent value="stats">
+          <StatsTab tasks={tasks} users={users} />
+        </TabsContent>
+        <TabsContent value="logs">
+          <LogsTab users={users} />
+        </TabsContent>
+        <TabsContent value="settings">
+          <SettingsTab />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

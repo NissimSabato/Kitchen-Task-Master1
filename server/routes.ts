@@ -22,6 +22,10 @@ function sendTo(userId: string, data: object) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
 }
 
+function isAdmin(user: any) {
+  return user?.role === "admin";
+}
+
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
   // ===== WebSocket =====
   const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
@@ -57,23 +61,38 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerAuthRoutes(app);
 
   // ===== Users =====
-  app.get("/api/users", isAuthenticated, async (req, res) => {
+  app.get("/api/users", isAuthenticated, async (_req, res) => {
     const allUsers = await storage.getAllUsers();
     res.json(allUsers);
   });
 
   app.put("/api/users/:id", isAuthenticated, async (req: any, res) => {
     const currentUser = await storage.getUser(req.user.claims.sub);
-    if (currentUser?.role !== "admin") return res.status(403).json({ message: "Forbidden" });
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
     const updated = await storage.updateUser(req.params.id, req.body);
+    if (req.body.role) {
+      await storage.createLog({
+        action: "change_role",
+        userId: req.user.claims.sub,
+        targetId: req.params.id,
+        details: `שינוי תפקיד ל-${req.body.role}`,
+      });
+    }
     broadcast({ type: "user_updated", user: updated });
     res.json(updated);
   });
 
   app.delete("/api/users/:id", isAuthenticated, async (req: any, res) => {
     const currentUser = await storage.getUser(req.user.claims.sub);
-    if (currentUser?.role !== "admin") return res.status(403).json({ message: "Forbidden" });
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const target = await storage.getUser(req.params.id);
     await storage.deleteUser(req.params.id);
+    await storage.createLog({
+      action: "delete_user",
+      userId: req.user.claims.sub,
+      targetId: req.params.id,
+      details: `מחיקת משתמש: ${target?.email ?? req.params.id}`,
+    });
     broadcast({ type: "user_deleted", userId: req.params.id });
     res.status(204).send();
   });
@@ -94,9 +113,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const input = insertTaskSchema.parse({ ...req.body, createdBy: req.user.claims.sub });
       const task = await storage.createTask(input);
-      // Notify all about new task
+      await storage.createLog({
+        action: "create_task",
+        userId: req.user.claims.sub,
+        targetId: String(task.id),
+        details: `יצירת משימה: "${task.title}"`,
+      });
       broadcast({ type: "task_created", task });
-      // Create notifications for all users
       const allUsers = await storage.getAllUsers();
       for (const u of allUsers) {
         if (u.id !== req.user.claims.sub) {
@@ -121,8 +144,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.put("/api/tasks/:id", isAuthenticated, async (req: any, res) => {
     try {
       const updates: any = { ...req.body };
-
-      // Auto-set timestamps based on status change
       if (updates.status === "in_progress" && !updates.startedAt) {
         updates.startedAt = new Date();
       }
@@ -130,7 +151,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         updates.completedAt = new Date();
         updates.startedAt = updates.startedAt || new Date();
       }
-
       const task = await storage.updateTask(Number(req.params.id), updates);
       broadcast({ type: "task_updated", task });
       res.json(task);
@@ -140,9 +160,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.delete("/api/tasks/:id", isAuthenticated, async (req, res) => {
+  app.delete("/api/tasks/:id", isAuthenticated, async (req: any, res) => {
     const id = Number(req.params.id);
+    const task = await storage.getTask(id);
     await storage.deleteTask(id);
+    await storage.createLog({
+      action: "delete_task",
+      userId: req.user.claims.sub,
+      targetId: String(id),
+      details: `מחיקת משימה: "${task?.title ?? id}"`,
+    });
     broadcast({ type: "task_deleted", taskId: id });
     res.status(204).send();
   });
@@ -158,10 +185,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const input = insertMessageSchema.parse({ ...req.body, senderId: req.user.claims.sub });
       const message = await storage.createMessage(input);
-      // Send real-time to both parties
       sendTo(input.senderId, { type: "new_message", message });
       sendTo(input.receiverId, { type: "new_message", message });
-      // Notification for receiver
       const sender = await storage.getUser(input.senderId);
       const notif = await storage.createNotification({
         userId: input.receiverId,
@@ -199,6 +224,51 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.put("/api/notifications/read", isAuthenticated, async (req: any, res) => {
     await storage.markAllNotificationsRead(req.user.claims.sub);
     res.json({ success: true });
+  });
+
+  // ===== Admin Routes =====
+  app.get("/api/admin/logs", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const logs = await storage.getLogs(200);
+    res.json(logs);
+  });
+
+  app.post("/api/admin/broadcast", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const { text } = req.body;
+    if (!text) return res.status(400).json({ message: "text required" });
+
+    const allUsers = await storage.getAllUsers();
+    for (const u of allUsers) {
+      if (u.id !== req.user.claims.sub) {
+        const notif = await storage.createNotification({
+          userId: u.id,
+          type: "task",
+          title: "הודעה מהמנהל",
+          body: text,
+          isRead: false,
+          refId: null,
+        });
+        sendTo(u.id, { type: "notification", notification: notif });
+        // Also send as chat message
+        const message = await storage.createMessage({
+          senderId: req.user.claims.sub,
+          receiverId: u.id,
+          text: `📢 [שידור] ${text}`,
+          isRead: false,
+        });
+        sendTo(u.id, { type: "new_message", message });
+      }
+    }
+    await storage.createLog({
+      action: "broadcast",
+      userId: req.user.claims.sub,
+      details: `שידור: "${text.slice(0, 80)}"`,
+    });
+    broadcast({ type: "broadcast", text, from: req.user.claims.sub });
+    res.json({ success: true, recipients: allUsers.length - 1 });
   });
 
   // ===== Seed =====
