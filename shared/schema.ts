@@ -369,3 +369,42 @@ export const maintenanceLogs = pgTable("maintenance_logs", {
 export const insertMaintenanceLogSchema = createInsertSchema(maintenanceLogs).omit({ id: true, createdAt: true, resolvedAt: true });
 export type MaintenanceLog = typeof maintenanceLogs.$inferSelect;
 export type InsertMaintenanceLog = z.infer<typeof insertMaintenanceLogSchema>;
+
+// ========= CAMERA FEEDS =========
+
+export const cameraFeeds = pgTable("camera_feeds", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 100 }).notNull(),
+  location: varchar("location", { length: 200 }),
+  streamUrl: text("stream_url"), // MJPEG URL or future WebRTC URL
+  streamType: varchar("stream_type", { length: 20 }).default("demo"), // demo | mjpeg | webrtc | rtsp_proxy
+  isActive: boolean("is_active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCameraFeedSchema = createInsertSchema(cameraFeeds).omit({ id: true, createdAt: true });
+export type CameraFeed = typeof cameraFeeds.$inferSelect;
+export type InsertCameraFeed = z.infer<typeof insertCameraFeedSchema>;
+
+// ========= CAMERA AI ALERTS =========
+
+export const cameraAlerts = pgTable("camera_alerts", {
+  id: serial("id").primaryKey(),
+  cameraId: integer("camera_id").references(() => cameraFeeds.id, { onDelete: "cascade" }),
+  cameraName: varchar("camera_name", { length: 100 }).notNull(),
+  alertType: varchar("alert_type", { length: 50 }).notNull(), // safety | cleanliness | maintenance | behavior | equipment | other
+  severity: varchar("severity", { length: 20 }).notNull().default("medium"), // low | medium | high | critical
+  title: varchar("title", { length: 200 }).notNull(),
+  description: text("description").notNull(),
+  imageData: text("image_data"), // base64 thumbnail stored for reference
+  isRead: boolean("is_read").notNull().default(false),
+  isResolved: boolean("is_resolved").notNull().default(false),
+  resolvedAt: timestamp("resolved_at"),
+  resolvedBy: varchar("resolved_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertCameraAlertSchema = createInsertSchema(cameraAlerts).omit({ id: true, createdAt: true, resolvedAt: true });
+export type CameraAlert = typeof cameraAlerts.$inferSelect;
+export type InsertCameraAlert = z.infer<typeof insertCameraAlertSchema>;

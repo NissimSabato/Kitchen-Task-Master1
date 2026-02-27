@@ -4,6 +4,7 @@ import {
   scheduledAnnouncements, accessCodes, adminSettings, workerPermissions,
   menuCategories, menuItems, suppliers, inventory, inventoryTransactions,
   shifts, attendance, posOrders, maintenanceLogs,
+  cameraFeeds, cameraAlerts,
   type Task, type InsertTask, type User, type UpsertUser,
   type Message, type InsertMessage, type Notification, type InsertNotification,
   type ActivityLog, type InsertActivityLog,
@@ -21,6 +22,8 @@ import {
   type Attendance, type InsertAttendance,
   type PosOrder, type InsertPosOrder,
   type MaintenanceLog, type InsertMaintenanceLog,
+  type CameraFeed, type InsertCameraFeed,
+  type CameraAlert, type InsertCameraAlert,
 } from "@shared/schema";
 import { eq, and, or, desc, lte, isNull } from "drizzle-orm";
 
@@ -146,6 +149,19 @@ export interface IStorage {
   createMaintenanceLog(log: InsertMaintenanceLog): Promise<MaintenanceLog>;
   updateMaintenanceLog(id: number, updates: Partial<MaintenanceLog>): Promise<MaintenanceLog>;
   deleteMaintenanceLog(id: number): Promise<void>;
+
+  // Camera Feeds
+  getCameraFeeds(): Promise<CameraFeed[]>;
+  getCameraFeed(id: number): Promise<CameraFeed | undefined>;
+  createCameraFeed(feed: InsertCameraFeed): Promise<CameraFeed>;
+  updateCameraFeed(id: number, updates: Partial<CameraFeed>): Promise<CameraFeed>;
+  deleteCameraFeed(id: number): Promise<void>;
+
+  // Camera Alerts
+  getCameraAlerts(limit?: number): Promise<CameraAlert[]>;
+  createCameraAlert(alert: InsertCameraAlert): Promise<CameraAlert>;
+  updateCameraAlert(id: number, updates: Partial<CameraAlert>): Promise<CameraAlert>;
+  deleteOldAlerts(olderThanDays: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -598,6 +614,52 @@ export class DatabaseStorage implements IStorage {
 
   async deleteMaintenanceLog(id: number): Promise<void> {
     await db.delete(maintenanceLogs).where(eq(maintenanceLogs.id, id));
+  }
+
+  // ===== Camera Feeds =====
+  async getCameraFeeds(): Promise<CameraFeed[]> {
+    return await db.select().from(cameraFeeds).orderBy(cameraFeeds.sortOrder, cameraFeeds.id);
+  }
+
+  async getCameraFeed(id: number): Promise<CameraFeed | undefined> {
+    const [feed] = await db.select().from(cameraFeeds).where(eq(cameraFeeds.id, id));
+    return feed;
+  }
+
+  async createCameraFeed(feed: InsertCameraFeed): Promise<CameraFeed> {
+    const [f] = await db.insert(cameraFeeds).values(feed).returning();
+    return f;
+  }
+
+  async updateCameraFeed(id: number, updates: Partial<CameraFeed>): Promise<CameraFeed> {
+    const [f] = await db.update(cameraFeeds).set(updates).where(eq(cameraFeeds.id, id)).returning();
+    return f;
+  }
+
+  async deleteCameraFeed(id: number): Promise<void> {
+    await db.delete(cameraFeeds).where(eq(cameraFeeds.id, id));
+  }
+
+  // ===== Camera Alerts =====
+  async getCameraAlerts(limit = 50): Promise<CameraAlert[]> {
+    return await db.select().from(cameraAlerts)
+      .orderBy(desc(cameraAlerts.createdAt))
+      .limit(limit);
+  }
+
+  async createCameraAlert(alert: InsertCameraAlert): Promise<CameraAlert> {
+    const [a] = await db.insert(cameraAlerts).values(alert).returning();
+    return a;
+  }
+
+  async updateCameraAlert(id: number, updates: Partial<CameraAlert>): Promise<CameraAlert> {
+    const [a] = await db.update(cameraAlerts).set(updates).where(eq(cameraAlerts.id, id)).returning();
+    return a;
+  }
+
+  async deleteOldAlerts(olderThanDays: number): Promise<void> {
+    const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
+    await db.delete(cameraAlerts).where(lte(cameraAlerts.createdAt, cutoff));
   }
 }
 

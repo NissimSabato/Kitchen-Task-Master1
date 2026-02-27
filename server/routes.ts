@@ -844,6 +844,138 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
 
+  // ===== Camera Feeds =====
+  app.get("/api/cameras", isAuthenticated, async (_req, res) => {
+    const feeds = await storage.getCameraFeeds();
+    res.json(feeds);
+  });
+
+  app.post("/api/cameras", isAuthenticated, async (req: any, res) => {
+    const feed = await storage.createCameraFeed(req.body);
+    broadcast({ type: "cameras_updated" });
+    res.json(feed);
+  });
+
+  app.put("/api/cameras/:id", isAuthenticated, async (req: any, res) => {
+    const feed = await storage.updateCameraFeed(Number(req.params.id), req.body);
+    broadcast({ type: "cameras_updated" });
+    res.json(feed);
+  });
+
+  app.delete("/api/cameras/:id", isAuthenticated, async (req: any, res) => {
+    await storage.deleteCameraFeed(Number(req.params.id));
+    broadcast({ type: "cameras_updated" });
+    res.json({ ok: true });
+  });
+
+  // ===== Camera Alerts =====
+  app.get("/api/cameras/alerts", isAuthenticated, async (req: any, res) => {
+    const limit = Number(req.query.limit) || 50;
+    const alerts = await storage.getCameraAlerts(limit);
+    res.json(alerts);
+  });
+
+  app.put("/api/cameras/alerts/:id", isAuthenticated, async (req: any, res) => {
+    const alert = await storage.updateCameraAlert(Number(req.params.id), req.body);
+    res.json(alert);
+  });
+
+  // ===== AI Camera Analysis =====
+  app.post("/api/cameras/analyze", isAuthenticated, async (req: any, res) => {
+    try {
+      const { imageData, cameraId, cameraName } = req.body;
+      if (!imageData) return res.status(400).json({ message: "imageData required" });
+
+      const OpenAI = (await import("openai")).default;
+      const openai = new OpenAI({
+        apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+        baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+      });
+
+      const prompt = `אתה מערכת ניטור חכמה למסעדה. נתח את תמונת המצלמה הבאה ודווח על כל בעיה, סיכון או חריגה שאתה רואה.
+
+בדוק:
+1. בטיחות - נפילות, מכשולים, שריפה, עשן, גז
+2. ניקיון - לכלוך, שפיכות, חוסר היגיינה
+3. ציוד - ציוד שבור, דלתות פתוחות, נורות שרופות
+4. התנהגות עובדים - עובדים לא במקומם, חוסר פעילות חשוד
+5. לקוחות - עומס, בעיות, מצבי חירום
+
+ענה בדיוק בפורמט JSON הבא:
+{
+  "alerts": [
+    {
+      "alertType": "safety|cleanliness|maintenance|behavior|equipment|other",
+      "severity": "low|medium|high|critical",
+      "title": "כותרת קצרה בעברית",
+      "description": "תיאור מפורט בעברית"
+    }
+  ],
+  "overallStatus": "ok|warning|critical",
+  "summary": "סיכום קצר של מה שנראה בתמונה"
+}
+
+אם הכל תקין, החזר alerts: [] ו-overallStatus: "ok".`;
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-5.2",
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: prompt },
+              {
+                type: "image_url",
+                image_url: {
+                  url: imageData.startsWith("data:") ? imageData : `data:image/jpeg;base64,${imageData}`,
+                  detail: "high",
+                },
+              },
+            ],
+          },
+        ],
+        max_completion_tokens: 1000,
+        response_format: { type: "json_object" },
+      });
+
+      const content = response.choices[0]?.message?.content || "{}";
+      const result = JSON.parse(content);
+
+      // Save alerts to DB
+      const savedAlerts = [];
+      if (result.alerts && Array.isArray(result.alerts)) {
+        for (const alertData of result.alerts) {
+          const saved = await storage.createCameraAlert({
+            cameraId: cameraId || null,
+            cameraName: cameraName || "מצלמה לא ידועה",
+            alertType: alertData.alertType || "other",
+            severity: alertData.severity || "medium",
+            title: alertData.title || "התראה",
+            description: alertData.description || "",
+            imageData: imageData.length < 100000 ? imageData : null, // only store small thumbnails
+            isRead: false,
+            isResolved: false,
+          });
+          savedAlerts.push(saved);
+        }
+      }
+
+      // Broadcast if there are high/critical alerts
+      const hasUrgent = result.alerts?.some((a: any) => a.severity === "critical" || a.severity === "high");
+      if (hasUrgent) {
+        broadcast({ type: "camera_alert", alerts: savedAlerts });
+      }
+
+      res.json({
+        ...result,
+        savedAlerts,
+      });
+    } catch (err: any) {
+      console.error("Camera AI analysis error:", err);
+      res.status(500).json({ message: "שגיאה בניתוח תמונה", error: err.message });
+    }
+  });
+
   // ===== Seed =====
   await seedDatabase();
 
