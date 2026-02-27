@@ -71,17 +71,21 @@ function ProfileModal({ open, onClose, user }: { open: boolean; onClose: () => v
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      toast({ title: "הקובץ גדול מדי (מקסימום 2MB)", variant: "destructive" });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const result = ev.target?.result as string;
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const MAX = 400;
+      const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const result = canvas.toDataURL("image/jpeg", 0.85);
       setPreview(result);
       setImageData(result);
     };
-    reader.readAsDataURL(file);
+    img.src = objectUrl;
   };
 
   return (
@@ -176,7 +180,7 @@ export function AppSidebar() {
               <ChefHat className="w-6 h-6 text-primary" />
             </div>
             <div>
-              <div className="font-black text-sidebar-foreground text-base leading-tight">מטבח PRO</div>
+              <div className="font-black text-sidebar-foreground text-base leading-tight">Luciana</div>
               <div className="text-xs text-sidebar-foreground/50 flex items-center gap-1">
                 <Flame className="w-3 h-3 text-primary" /> סרוויס פעיל
               </div>

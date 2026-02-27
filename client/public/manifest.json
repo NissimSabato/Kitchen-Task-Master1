@@ -1,6 +1,6 @@
 {
-  "name": "מטבח PRO",
-  "short_name": "מטבח PRO",
+  "name": "Luciana Kitchen",
+  "short_name": "Luciana",
   "description": "מערכת ניהול מטבח חכמה",
   "start_url": "/",
   "display": "standalone",
@@ -10,8 +10,8 @@
   "lang": "he",
   "dir": "rtl",
   "icons": [
-    { "src": "/favicon.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/favicon.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/luciana-icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/luciana-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ],
   "categories": ["productivity", "food"],
   "shortcuts": [
