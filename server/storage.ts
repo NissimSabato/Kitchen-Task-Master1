@@ -26,7 +26,7 @@ export interface IStorage {
   getTasks(): Promise<Task[]>;
   getTask(id: number): Promise<Task | undefined>;
   createTask(task: InsertTask): Promise<Task>;
-  updateTask(id: number, updates: Partial<InsertTask>): Promise<Task>;
+  updateTask(id: number, updates: Partial<Task>): Promise<Task>;
   deleteTask(id: number): Promise<void>;
 
   // Task Templates
@@ -135,7 +135,7 @@ export class DatabaseStorage implements IStorage {
     return newTask;
   }
 
-  async updateTask(id: number, updates: Partial<InsertTask>): Promise<Task> {
+  async updateTask(id: number, updates: Partial<Task>): Promise<Task> {
     const [updated] = await db.update(tasks).set(updates).where(eq(tasks.id, id)).returning();
     return updated;
   }

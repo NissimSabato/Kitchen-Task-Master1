@@ -191,7 +191,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (updates.status === "done" && !updates.completedAt) {
         updates.completedAt = new Date();
         updates.startedAt = updates.startedAt || new Date();
-        updates.completedBy = req.user.id;
+        updates.completedBy = req.user.claims.sub;
       }
       const task = await storage.updateTask(Number(req.params.id), updates);
       broadcast({ type: "task_updated", task });
