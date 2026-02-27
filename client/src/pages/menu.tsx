@@ -138,207 +138,180 @@ export default function MenuPage() {
 
   return (
     <div className="flex flex-col h-full bg-background" dir="rtl">
-      <div className="flex items-center justify-between p-4 border-b">
-        <h1 className="text-2xl font-bold text-foreground">ניהול תפריט</h1>
+
+      {/* ── Header ── */}
+      <div className="flex items-center justify-between px-4 py-3 border-b shrink-0 gap-2">
+        <h1 className="text-lg font-black text-foreground">ניהול תפריט</h1>
         {isAdmin && (
-          <Button 
-            onClick={() => {
-              setEditingItem(null);
-              setIsItemDialogOpen(true);
-            }}
-            className="gap-2 bg-primary hover:bg-primary/90"
-            data-testid="button-add-item-fab"
-          >
-            <Plus className="w-4 h-4" />
-            מנה חדשה
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 gap-1.5 border-border"
+              onClick={() => { setEditingCategory(null); setIsCategoryDialogOpen(true); }}
+              data-testid="button-add-category"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">קטגוריה</span>
+            </Button>
+            <Button
+              size="sm"
+              className="h-9 gap-1.5"
+              onClick={() => { setEditingItem(null); setIsItemDialogOpen(true); }}
+              data-testid="button-add-item-fab"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>מנה חדשה</span>
+            </Button>
+          </div>
         )}
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left Panel: Categories */}
-        <div className="w-64 border-l bg-card/50 overflow-y-auto p-4 space-y-4">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="font-semibold text-sm text-muted-foreground uppercase tracking-wider">קטגוריות</h2>
-            {isAdmin && (
-              <Button 
-                size="icon" 
-                variant="ghost" 
-                className="h-8 w-8"
-                onClick={() => {
-                  setEditingCategory(null);
-                  setIsCategoryDialogOpen(true);
-                }}
-                data-testid="button-add-category"
+      {/* ── Category pills (horizontal scroll) ── */}
+      <div className="flex gap-2 px-4 py-2.5 overflow-x-auto shrink-0 border-b bg-card/20 no-scrollbar">
+        <button
+          onClick={() => setSelectedCategoryId(null)}
+          className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold transition-all ${
+            selectedCategoryId === null
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted/60 text-muted-foreground hover:bg-muted"
+          }`}
+          data-testid="button-category-all"
+        >
+          <Utensils className="w-3.5 h-3.5" />
+          הכל
+          <span className="text-xs opacity-70">({items.length})</span>
+        </button>
+
+        {categories.map((category) => {
+          const count = items.filter(i => i.categoryId === category.id).length;
+          const active = selectedCategoryId === category.id;
+          return (
+            <div key={category.id} className="shrink-0 flex items-center gap-1">
+              <button
+                onClick={() => setSelectedCategoryId(category.id)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold transition-all ${
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-muted/60 text-muted-foreground hover:bg-muted"
+                }`}
+                data-testid={`button-category-${category.id}`}
               >
-                <Plus className="w-4 h-4" />
+                {category.name}
+                <span className="text-xs opacity-70">({count})</span>
+              </button>
+              {isAdmin && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button className="w-6 h-6 flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+                      <MoreVertical className="w-3.5 h-3.5" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => { setEditingCategory(category); setIsCategoryDialogOpen(true); }}>
+                      <Edit2 className="w-4 h-4 ml-2" /> ערוך
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="text-destructive" onClick={() => deleteCategoryMutation.mutate(category.id)}>
+                      <Trash2 className="w-4 h-4 ml-2" /> מחק
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ── Items grid ── */}
+      <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-sm text-muted-foreground">
+            {currentCategory ? currentCategory.name : "כל המנות"} · {filteredItems.length} מנות
+          </p>
+        </div>
+
+        {isLoadingItems ? (
+          <div className="flex items-center justify-center h-48">
+            <Loader2 className="w-8 h-8 animate-spin text-primary" />
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-48 border-2 border-dashed border-border rounded-2xl">
+            <Utensils className="w-10 h-10 text-muted-foreground/30 mb-3" />
+            <p className="text-muted-foreground text-sm">אין מנות בקטגוריה זו</p>
+            {isAdmin && (
+              <Button variant="outline" size="sm" className="mt-3 border-primary/30 text-primary" onClick={() => setIsItemDialogOpen(true)}>
+                <Plus className="w-4 h-4 ml-1" /> הוסף מנה
               </Button>
             )}
           </div>
-          
-          <div className="space-y-1">
-            <Button
-              variant={selectedCategoryId === null ? "secondary" : "ghost"}
-              className="w-full justify-start gap-2"
-              onClick={() => setSelectedCategoryId(null)}
-              data-testid="button-category-all"
-            >
-              <Utensils className="w-4 h-4" />
-              <span>הכל</span>
-              <Badge variant="secondary" className="mr-auto">{items.length}</Badge>
-            </Button>
-            
-            {categories.map((category) => (
-              <div key={category.id} className="group flex items-center gap-1">
-                <Button
-                  variant={selectedCategoryId === category.id ? "secondary" : "ghost"}
-                  className="flex-1 justify-start gap-2 truncate"
-                  onClick={() => setSelectedCategoryId(category.id)}
-                  data-testid={`button-category-${category.id}`}
-                >
-                  <span>{category.name}</span>
-                  <Badge variant="secondary" className="mr-auto">
-                    {items.filter(i => i.categoryId === category.id).length}
-                  </Badge>
-                </Button>
-                
-                {isAdmin && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="icon" variant="ghost" className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <MoreVertical className="w-4 h-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => {
-                        setEditingCategory(category);
-                        setIsCategoryDialogOpen(true);
-                      }}>
-                        <Edit2 className="w-4 h-4 ml-2" /> ערוך
-                      </DropdownMenuItem>
-                      <DropdownMenuItem 
-                        className="text-destructive"
-                        onClick={() => deleteCategoryMutation.mutate(category.id)}
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {filteredItems.map((item) => (
+              <Card
+                key={item.id}
+                className={`overflow-hidden border-card-border transition-all ${!item.isAvailable ? "opacity-55" : ""}`}
+                data-testid={`card-menu-item-${item.id}`}
+              >
+                {/* Item header */}
+                <div className="p-3 pb-2 flex items-start justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-base leading-tight truncate">{item.name}</p>
+                    {item.description && (
+                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{item.description}</p>
+                    )}
+                  </div>
+                  {isAdmin && (
+                    <div className="flex gap-1 shrink-0">
+                      <button
+                        className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
+                        onClick={() => { setEditingItem(item); setIsItemDialogOpen(true); }}
+                        data-testid={`button-edit-item-${item.id}`}
                       >
-                        <Trash2 className="w-4 h-4 ml-2" /> מחק
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-destructive/10 transition-colors text-muted-foreground hover:text-destructive"
+                        onClick={() => { if (confirm("למחוק מנה זו?")) deleteItemMutation.mutate(item.id); }}
+                        data-testid={`button-delete-item-${item.id}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Price + availability */}
+                <div className="px-3 pb-2 flex items-center justify-between border-t border-border/50 pt-2">
+                  <span className="text-lg font-black text-primary">₪{(item.price / 100).toFixed(0)}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{item.isAvailable ? "זמין" : "לא זמין"}</span>
+                    <Switch
+                      checked={item.isAvailable}
+                      onCheckedChange={(checked) => toggleAvailabilityMutation.mutate({ id: item.id, isAvailable: checked })}
+                      data-testid={`switch-availability-${item.id}`}
+                    />
+                  </div>
+                </div>
+
+                {/* Tags */}
+                {(item.preparationTime || item.allergens) && (
+                  <div className="px-3 pb-2.5 flex flex-wrap gap-1">
+                    {item.preparationTime && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 border-border text-muted-foreground">
+                        {item.preparationTime}′ הכנה
+                      </Badge>
+                    )}
+                    {item.allergens && item.allergens.split(",").filter(Boolean).map((a, i) => (
+                      <Badge key={i} className="text-[10px] px-1.5 bg-destructive/10 text-destructive border-none">
+                        {a.trim()}
+                      </Badge>
+                    ))}
+                  </div>
                 )}
-              </div>
+              </Card>
             ))}
           </div>
-        </div>
-
-        {/* Right Panel: Items */}
-        <div className="flex-1 overflow-y-auto p-6 bg-background">
-          <div className="mb-6">
-            <h2 className="text-xl font-bold text-foreground">
-              {currentCategory ? currentCategory.name : "כל המנות"}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {filteredItems.length} מנות נמצאו
-            </p>
-          </div>
-
-          {isLoadingItems ? (
-            <div className="flex items-center justify-center h-64">
-              <Loader2 className="w-8 h-8 animate-spin text-primary" />
-            </div>
-          ) : filteredItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-64 border-2 border-dashed rounded-lg">
-              <Utensils className="w-12 h-12 text-muted-foreground mb-4" />
-              <p className="text-muted-foreground">אין מנות בקטגוריה זו</p>
-              {isAdmin && (
-                <Button 
-                  variant="outline" 
-                  className="mt-4"
-                  onClick={() => setIsItemDialogOpen(true)}
-                >
-                  הוסף מנה ראשונה
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filteredItems.map((item) => (
-                <Card key={item.id} className={`overflow-hidden transition-all ${!item.isAvailable ? 'opacity-60 grayscale-[0.5]' : ''}`}>
-                  <CardHeader className="p-4 pb-2">
-                    <div className="flex justify-between items-start gap-2">
-                      <CardTitle className="text-lg font-bold leading-tight">{item.name}</CardTitle>
-                      {isAdmin && (
-                        <div className="flex gap-1">
-                          <Button 
-                            size="icon" 
-                            variant="ghost" 
-                            className="h-8 w-8"
-                            onClick={() => {
-                              setEditingItem(item);
-                              setIsItemDialogOpen(true);
-                            }}
-                            data-testid={`button-edit-item-${item.id}`}
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button 
-                            size="icon" 
-                            variant="ghost" 
-                            className="h-8 w-8 text-destructive"
-                            onClick={() => {
-                              if (confirm("האם אתה בטוח שברצונך למחוק מנה זו?")) {
-                                deleteItemMutation.mutate(item.id);
-                              }
-                            }}
-                            data-testid={`button-delete-item-${item.id}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-4 pt-0 space-y-3">
-                    <p className="text-sm text-muted-foreground line-clamp-2 h-10">
-                      {item.description || "אין תיאור למנה זו"}
-                    </p>
-                    
-                    <div className="flex items-center justify-between">
-                      <div className="text-lg font-bold text-primary">
-                        ₪{(item.price / 100).toFixed(2)}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Label htmlFor={`available-${item.id}`} className="text-xs cursor-pointer">
-                          {item.isAvailable ? "זמין" : "לא זמין"}
-                        </Label>
-                        <Switch 
-                          id={`available-${item.id}`}
-                          checked={item.isAvailable}
-                          onCheckedChange={(checked) => {
-                            toggleAvailabilityMutation.mutate({ id: item.id, isAvailable: checked });
-                          }}
-                          data-testid={`switch-availability-${item.id}`}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1">
-                      {item.preparationTime && (
-                        <Badge variant="outline" className="text-[10px] px-1.5">
-                          {item.preparationTime} דק' הכנה
-                        </Badge>
-                      )}
-                      {item.allergens && item.allergens.split(',').map((allergen, idx) => (
-                        <Badge key={idx} variant="secondary" className="text-[10px] px-1.5 bg-destructive/10 text-destructive border-none">
-                          {allergen.trim()}
-                        </Badge>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Category Dialog */}

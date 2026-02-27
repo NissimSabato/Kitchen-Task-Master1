@@ -225,4 +225,8 @@
     50% { opacity: 0.6; }
   }
   .timer-live { animation: timer-tick 1s infinite; }
+
+  /* Hide scrollbar but keep scrollability */
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 }
