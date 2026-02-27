@@ -1,158 +1,337 @@
-import { useState } from "react";
-import { useTasks } from "@/hooks/use-tasks";
-import { TaskCard } from "@/components/task-card";
-import { TaskForm } from "@/components/task-form";
+import { useState, useEffect } from "react";
+import { useTasks, useCreateTask, useUpdateTask, useDeleteTask } from "@/hooks/use-tasks";
+import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
-import { PlusCircle, Utensils, ChefHat, Loader2, AlertCircle, Flame, CheckCircle2 } from "lucide-react";
-import { type Task } from "@shared/schema";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
+import { useForm } from "react-hook-form";
+import confetti from "canvas-confetti";
+import {
+  Flame, CheckCircle2, Clock, Trash2, PlusCircle, Play,
+  ChefHat, Zap, Utensils, AlertTriangle, Timer
+} from "lucide-react";
+import type { Task } from "@shared/schema";
+
+type Status = "new" | "in_progress" | "done";
+
+const STATUS_CONFIG: Record<Status, { label: string; color: string; icon: any; colBg: string; colBorder: string }> = {
+  new:         { label: "משימות חדשות",  color: "text-slate-300",  icon: Clock,        colBg: "bg-slate-800/60",   colBorder: "border-slate-700" },
+  in_progress: { label: "על האש",        color: "text-orange-400",  icon: Flame,        colBg: "bg-orange-950/40", colBorder: "border-orange-800" },
+  done:        { label: "הוגש!",         color: "text-emerald-400", icon: CheckCircle2, colBg: "bg-emerald-950/40", colBorder: "border-emerald-800" },
+};
+
+const PRIORITY_CONFIG: Record<string, { label: string; color: string }> = {
+  low:    { label: "נמוכה",    color: "bg-slate-700 text-slate-200" },
+  medium: { label: "בינונית",  color: "bg-blue-900 text-blue-200" },
+  high:   { label: "גבוהה",    color: "bg-red-900 text-red-300" },
+  crazy:  { label: "מטורף!!!",  color: "bg-yellow-500 text-black" },
+};
+
+const CATEGORY_CONFIG: Record<string, string> = {
+  prep:  "הכנות",
+  cook:  "בישול",
+  clean: "ניקיון",
+  other: "אחר",
+};
+
+function ElapsedTimer({ startedAt }: { startedAt: Date | string | null }) {
+  const [elapsed, setElapsed] = useState("");
+
+  useEffect(() => {
+    if (!startedAt) { setElapsed(""); return; }
+    const calc = () => {
+      const secs = Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000);
+      const m = Math.floor(secs / 60);
+      const s = secs % 60;
+      setElapsed(`${m}:${String(s).padStart(2, "0")}`);
+    };
+    calc();
+    const iv = setInterval(calc, 1000);
+    return () => clearInterval(iv);
+  }, [startedAt]);
+
+  if (!elapsed) return null;
+  return (
+    <span className="flex items-center gap-1 text-xs text-orange-400 timer-live font-mono">
+      <Timer className="w-3 h-3" /> {elapsed}
+    </span>
+  );
+}
+
+function TaskCard({ task, onEdit }: { task: Task; onEdit: (t: Task) => void }) {
+  const updateTask = useUpdateTask();
+  const deleteTask = useDeleteTask();
+  const { toast } = useToast();
+
+  const priorityCfg = PRIORITY_CONFIG[task.priority] ?? PRIORITY_CONFIG.medium;
+  const isCrazy = task.priority === "crazy";
+
+  const handleStart = () => {
+    updateTask.mutate({ id: task.id, status: "in_progress" } as any);
+  };
+
+  const handleDone = () => {
+    updateTask.mutate({ id: task.id, status: "done" } as any, {
+      onSuccess: () => {
+        confetti({ particleCount: 180, spread: 90, origin: { y: 0.6 }, colors: ["#f97316", "#22c55e", "#fbbf24"] });
+        toast({ title: "מצוין! משימה הושלמה!" });
+      },
+    });
+  };
+
+  const handleUndo = () => updateTask.mutate({ id: task.id, status: "new" } as any);
+
+  return (
+    <Card
+      className={`p-4 border cursor-pointer hover-elevate transition-all ${
+        task.status === "in_progress" ? "border-orange-700 task-in-progress" : "border-card-border"
+      } ${isCrazy ? "crazy-priority" : ""}`}
+      onClick={() => onEdit(task)}
+      data-testid={`task-card-${task.id}`}
+    >
+      <div className="flex items-start justify-between gap-2 mb-2">
+        <h3 className="font-bold text-foreground text-sm leading-tight line-clamp-2 flex-1">{task.title}</h3>
+        <button
+          className="text-muted-foreground visibility-hidden group-hover:visible shrink-0"
+          onClick={(e) => { e.stopPropagation(); deleteTask.mutate(task.id); }}
+          data-testid={`button-delete-task-${task.id}`}
+        >
+          <Trash2 className="w-4 h-4 text-destructive/70" />
+        </button>
+      </div>
+
+      {task.description && (
+        <p className="text-xs text-muted-foreground mb-2 line-clamp-2">{task.description}</p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-1.5 mb-3">
+        <Badge className={`text-xs px-2 py-0.5 ${priorityCfg.color} border-0`}>
+          {isCrazy && <Zap className="w-3 h-3 inline mr-0.5" />}
+          {priorityCfg.label}
+        </Badge>
+        <Badge variant="outline" className="text-xs px-2 py-0.5 border-border text-muted-foreground">
+          {CATEGORY_CONFIG[task.category] ?? task.category}
+        </Badge>
+        {task.timeEstimate && (
+          <span className="text-xs text-muted-foreground flex items-center gap-0.5">
+            <Clock className="w-3 h-3" /> {task.timeEstimate} דק'
+          </span>
+        )}
+      </div>
+
+      {task.status === "in_progress" && <ElapsedTimer startedAt={task.startedAt} />}
+
+      <div className="flex gap-2 mt-2" onClick={(e) => e.stopPropagation()}>
+        {task.status === "new" && (
+          <Button size="sm" variant="outline" className="flex-1 text-xs border-orange-700 text-orange-400" onClick={handleStart} data-testid={`button-start-${task.id}`}>
+            <Play className="w-3 h-3 ml-1" /> התחל
+          </Button>
+        )}
+        {task.status === "in_progress" && (
+          <Button size="sm" className="flex-1 text-xs bg-emerald-700 text-white" onClick={handleDone} data-testid={`button-done-${task.id}`}>
+            <CheckCircle2 className="w-3 h-3 ml-1" /> סיים
+          </Button>
+        )}
+        {task.status === "done" && (
+          <Button size="sm" variant="outline" className="flex-1 text-xs text-muted-foreground" onClick={handleUndo}>
+            בטל
+          </Button>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () => void; task: Task | null }) {
+  const createTask = useCreateTask();
+  const updateTask = useUpdateTask();
+  const { register, handleSubmit, reset, setValue, watch } = useForm({
+    defaultValues: {
+      title: "", description: "", priority: "medium", category: "prep", timeEstimate: "",
+    },
+  });
+
+  useEffect(() => {
+    if (task) {
+      reset({ title: task.title, description: task.description ?? "", priority: task.priority, category: task.category, timeEstimate: task.timeEstimate ? String(task.timeEstimate) : "" });
+    } else {
+      reset({ title: "", description: "", priority: "medium", category: "prep", timeEstimate: "" });
+    }
+  }, [task, open, reset]);
+
+  const onSubmit = (data: any) => {
+    const payload = { ...data, timeEstimate: data.timeEstimate ? Number(data.timeEstimate) : undefined };
+    if (task) {
+      updateTask.mutate({ id: task.id, ...payload } as any, { onSuccess: onClose });
+    } else {
+      createTask.mutate({ ...payload, status: "new" } as any, { onSuccess: onClose });
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="bg-card border-card-border text-foreground max-w-md" dir="rtl">
+        <DialogHeader>
+          <DialogTitle>{task ? "עריכת משימה" : "משימה חדשה"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <div>
+            <Label>כותרת *</Label>
+            <Input {...register("title", { required: true })} placeholder="מה צריך לעשות?" className="bg-background border-input mt-1" data-testid="input-task-title" />
+          </div>
+          <div>
+            <Label>תיאור</Label>
+            <Textarea {...register("description")} placeholder="פרטים נוספים..." className="bg-background border-input mt-1 resize-none" rows={3} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label>עדיפות</Label>
+              <Select defaultValue={watch("priority")} onValueChange={(v) => setValue("priority", v)}>
+                <SelectTrigger className="bg-background border-input mt-1" data-testid="select-priority">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-popover border-popover-border">
+                  <SelectItem value="low">נמוכה</SelectItem>
+                  <SelectItem value="medium">בינונית</SelectItem>
+                  <SelectItem value="high">גבוהה</SelectItem>
+                  <SelectItem value="crazy">מטורף!!!</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>קטגוריה</Label>
+              <Select defaultValue={watch("category")} onValueChange={(v) => setValue("category", v)}>
+                <SelectTrigger className="bg-background border-input mt-1" data-testid="select-category">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-popover border-popover-border">
+                  <SelectItem value="prep">הכנות</SelectItem>
+                  <SelectItem value="cook">בישול</SelectItem>
+                  <SelectItem value="clean">ניקיון</SelectItem>
+                  <SelectItem value="other">אחר</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div>
+            <Label>זמן משוער (דקות)</Label>
+            <Input type="number" {...register("timeEstimate")} placeholder="15" className="bg-background border-input mt-1" />
+          </div>
+          <div className="flex gap-2 pt-2">
+            <Button type="submit" className="flex-1" disabled={createTask.isPending || updateTask.isPending} data-testid="button-save-task">
+              {task ? "שמור שינויים" : "הוסף משימה"}
+            </Button>
+            <Button type="button" variant="outline" onClick={onClose} className="border-border">ביטול</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export default function Dashboard() {
-  const { data: tasks, isLoading, error } = useTasks();
+  const { data: tasks, isLoading } = useTasks();
+  const { user } = useAuth();
   const [formOpen, setFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
-  const handleCreateNew = () => {
-    setEditingTask(null);
-    setFormOpen(true);
-  };
-
-  const handleEdit = (task: Task) => {
-    setEditingTask(task);
-    setFormOpen(true);
-  };
+  const columns: Status[] = ["new", "in_progress", "done"];
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-background">
-        <div className="relative">
-          <ChefHat className="w-20 h-20 text-primary animate-bounce" />
-          <Loader2 className="w-8 h-8 text-accent animate-spin absolute -bottom-2 -right-2" />
+      <div className="p-6 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="space-y-3">
+              <Skeleton className="h-8 w-36" />
+              {[1, 2, 3].map((j) => <Skeleton key={j} className="h-32 w-full rounded-xl" />)}
+            </div>
+          ))}
         </div>
-        <h2 className="mt-6 text-2xl font-display text-muted-foreground">מרתיח מים... משלים הכנות...</h2>
       </div>
     );
   }
 
-  if (error) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-4 text-center">
-        <AlertCircle className="w-16 h-16 text-destructive mb-4" />
-        <h2 className="text-2xl font-display font-bold text-foreground mb-2">אוי לא, משהו נשרף!</h2>
-        <p className="text-muted-foreground">לא הצלחנו לטעון את המשימות. נסה לרענן את העמוד.</p>
-      </div>
-    );
-  }
-
-  const todoTasks = tasks?.filter(t => t.status === 'todo') || [];
-  const inProgressTasks = tasks?.filter(t => t.status === 'in-progress') || [];
-  const doneTasks = tasks?.filter(t => t.status === 'done') || [];
+  const grouped = columns.reduce((acc, s) => {
+    acc[s] = tasks?.filter((t) => t.status === s) ?? [];
+    return acc;
+  }, {} as Record<Status, Task[]>);
 
   return (
-    <div className="min-h-screen pb-20">
-      {/* Header / Hero */}
-      <header className="bg-white border-b-4 border-primary/10 shadow-sm sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="bg-primary text-primary-foreground p-2.5 rounded-2xl shadow-lg shadow-primary/25">
-              <Utensils className="w-7 h-7" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-display font-black text-foreground">סרוויס טיים!</h1>
-              <p className="text-sm font-semibold text-muted-foreground hidden sm:block">מנהל משימות מטבח - שף מוד</p>
-            </div>
+    <div className="p-4 lg:p-6 h-full overflow-auto" dir="rtl">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center">
+            <Utensils className="w-5 h-5 text-primary" />
           </div>
-          <Button 
-            size="lg"
-            onClick={handleCreateNew}
-            className="rounded-2xl font-bold text-lg shadow-xl shadow-primary/20 hover:-translate-y-1 transition-all"
-          >
-            <PlusCircle className="w-5 h-5 ms-2" /> משימה חדשה
-          </Button>
+          <div>
+            <h1 className="text-xl font-black text-foreground">לוח המטבח</h1>
+            <p className="text-xs text-muted-foreground">סרוויס בזמן אמת</p>
+          </div>
         </div>
-      </header>
+        <Button onClick={() => { setEditingTask(null); setFormOpen(true); }} data-testid="button-new-task">
+          <PlusCircle className="w-4 h-4 ml-1" /> משימה חדשה
+        </Button>
+      </div>
 
-      {/* Main Board */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
-        {tasks?.length === 0 ? (
-          <div className="text-center py-20 bg-card rounded-3xl border-2 border-dashed border-border mt-10">
-            <ChefHat className="w-24 h-24 text-muted mx-auto mb-6" />
-            <h2 className="text-3xl font-display font-bold text-foreground mb-3">המטבח ריק!</h2>
-            <p className="text-lg text-muted-foreground mb-8">אין משימות כרגע. הגיע הזמן להתחיל לבשל.</p>
-            <Button size="lg" onClick={handleCreateNew} className="rounded-2xl text-lg font-bold">
-              צור משימה ראשונה
-            </Button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 items-start">
-            
-            {/* Column: To Do */}
-            <div className="bg-slate-100/50 dark:bg-slate-900/50 rounded-[2rem] p-4 lg:p-6 border border-border">
-              <div className="flex items-center justify-between mb-6 px-2">
-                <h2 className="text-xl font-display font-bold flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-slate-400 block" /> לביצוע
+      {/* Stats bar */}
+      <div className="grid grid-cols-3 gap-3 mb-6">
+        {columns.map((s) => {
+          const cfg = STATUS_CONFIG[s];
+          return (
+            <Card key={s} className="p-3 bg-card border-card-border text-center">
+              <div className={`text-2xl font-black ${cfg.color}`}>{grouped[s].length}</div>
+              <div className="text-xs text-muted-foreground mt-0.5">{cfg.label}</div>
+            </Card>
+          );
+        })}
+      </div>
+
+      {/* KDS Board */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6">
+        {columns.map((status) => {
+          const cfg = STATUS_CONFIG[status];
+          const Icon = cfg.icon;
+          const colTasks = grouped[status];
+
+          return (
+            <div key={status} className={`rounded-2xl p-4 border ${cfg.colBg} ${cfg.colBorder}`}>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className={`font-bold flex items-center gap-2 ${cfg.color}`}>
+                  <Icon className="w-4 h-4" /> {cfg.label}
                 </h2>
-                <span className="bg-white dark:bg-black font-bold text-sm py-1 px-3 rounded-full shadow-sm">
-                  {todoTasks.length}
-                </span>
+                <Badge variant="outline" className="border-border text-muted-foreground text-xs">
+                  {colTasks.length}
+                </Badge>
               </div>
-              <div className="flex flex-col gap-4">
-                {todoTasks.map(task => (
-                  <TaskCard key={task.id} task={task} onEdit={handleEdit} />
+              <div className="space-y-3 min-h-[200px]">
+                {colTasks.map((task) => (
+                  <TaskCard key={task.id} task={task} onEdit={(t) => { setEditingTask(t); setFormOpen(true); }} />
                 ))}
-                {todoTasks.length === 0 && (
-                  <p className="text-center text-muted-foreground text-sm py-8">אין משימות ממתינות</p>
+                {colTasks.length === 0 && (
+                  <div className="flex flex-col items-center justify-center h-32 text-center">
+                    <ChefHat className="w-8 h-8 text-muted-foreground/30 mb-2" />
+                    <p className="text-xs text-muted-foreground/50">אין משימות כאן</p>
+                  </div>
                 )}
               </div>
             </div>
+          );
+        })}
+      </div>
 
-            {/* Column: In Progress */}
-            <div className="bg-orange-50/50 dark:bg-orange-950/20 rounded-[2rem] p-4 lg:p-6 border border-orange-200 dark:border-orange-900">
-              <div className="flex items-center justify-between mb-6 px-2">
-                <h2 className="text-xl font-display font-bold text-orange-700 dark:text-orange-400 flex items-center gap-2">
-                  <Flame className="w-5 h-5 animate-pulse" /> על האש
-                </h2>
-                <span className="bg-orange-100 dark:bg-orange-900 text-orange-700 dark:text-orange-300 font-bold text-sm py-1 px-3 rounded-full">
-                  {inProgressTasks.length}
-                </span>
-              </div>
-              <div className="flex flex-col gap-4">
-                {inProgressTasks.map(task => (
-                  <TaskCard key={task.id} task={task} onEdit={handleEdit} />
-                ))}
-                {inProgressTasks.length === 0 && (
-                  <p className="text-center text-orange-600/50 text-sm py-8">אף מחבת לא חמה כרגע</p>
-                )}
-              </div>
-            </div>
-
-            {/* Column: Done */}
-            <div className="bg-green-50/50 dark:bg-green-950/20 rounded-[2rem] p-4 lg:p-6 border border-green-200 dark:border-green-900">
-              <div className="flex items-center justify-between mb-6 px-2">
-                <h2 className="text-xl font-display font-bold text-green-700 dark:text-green-400 flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5" /> מוכן!
-                </h2>
-                <span className="bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 font-bold text-sm py-1 px-3 rounded-full">
-                  {doneTasks.length}
-                </span>
-              </div>
-              <div className="flex flex-col gap-4">
-                {doneTasks.map(task => (
-                  <TaskCard key={task.id} task={task} onEdit={handleEdit} />
-                ))}
-                {doneTasks.length === 0 && (
-                  <p className="text-center text-green-600/50 text-sm py-8">עוד לא סיימנו כלום</p>
-                )}
-              </div>
-            </div>
-
-          </div>
-        )}
-      </main>
-
-      <TaskForm 
-        open={formOpen} 
-        onOpenChange={setFormOpen} 
-        task={editingTask} 
+      <TaskFormDialog
+        open={formOpen}
+        onClose={() => { setFormOpen(false); setEditingTask(null); }}
+        task={editingTask}
       />
     </div>
   );

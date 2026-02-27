@@ -1,0 +1,95 @@
+# Kitchen KDS Management System
+
+## Overview
+
+This is a full-stack Hebrew-language Kitchen Display System (KDS) web application for managing kitchen operations. It provides real-time task management, internal team chat, and worker administration. The UI is entirely in Hebrew with RTL layout.
+
+**Core Features:**
+- **KDS Dashboard** – Kitchen tasks displayed as cards with status columns (new → in_progress → done), priority levels (including a "crazy/שירות" mode with animations), categories (prep/cook/clean/other), and elapsed timers
+- **Internal Chat** – Direct messaging between team members with real-time updates
+- **Admin Panel** – User management, role assignment (admin/worker), online status tracking
+- **Notifications** – In-app notification system for messages and task events
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Frontend Architecture
+
+- **Framework**: React (Vite) with TypeScript, served from `client/`
+- **Routing**: `wouter` for lightweight client-side routing with three main routes: `/` (Dashboard), `/chat`, `/admin`
+- **State Management**: TanStack Query (React Query) for all server state; no global client state store
+- **UI Components**: shadcn/ui component library (New York style) built on Radix UI primitives, stored in `client/src/components/ui/`
+- **Styling**: Tailwind CSS with a custom dark-mode-only theme (Kitchen KDS color palette). CSS variables define all colors. RTL enforced globally via `dir="rtl"` attributes
+- **Forms**: React Hook Form + Zod resolvers
+- **Special Effects**: `canvas-confetti` fires on task completion; custom `animate-pulse` badge variant for "crazy" priority tasks
+- **WebSocket**: `use-websocket.ts` hook maintains a persistent WS connection (`/ws?userId=...`) with auto-reconnect (3s), invalidating React Query caches on real-time events
+
+### Backend Architecture
+
+- **Runtime**: Node.js with Express, TypeScript via `tsx`
+- **Entry**: `server/index.ts` → registers routes → serves Vite in dev / static in prod
+- **Routes**: `server/routes.ts` handles all API endpoints under `/api/` and the WebSocket server (`/ws`)
+- **Storage Layer**: `server/storage.ts` defines `IStorage` interface implemented by `DatabaseStorage` — all DB access goes through this abstraction
+- **Real-time**: WebSocket server tracks connected clients by `userId` in a `Map<string, WebSocket>`. `broadcast()` sends to all; `sendTo()` targets specific users. Online/offline status is updated on WS connect/disconnect
+- **Build**: `script/build.ts` runs Vite for the client and esbuild for the server, bundling selected server dependencies for cold-start performance
+
+### Authentication
+
+- **Provider**: Replit Auth (OpenID Connect via `openid-client` + `passport`)
+- **Session Storage**: PostgreSQL-backed sessions using `connect-pg-simple` with the `sessions` table
+- **Flow**: `/api/login` → Replit OIDC → callback → upsert user in DB → session cookie
+- **Guard**: `isAuthenticated` middleware applied to all protected routes
+- **User Sync**: On every login, user profile data (name, avatar, email) is upserted into the `users` table
+
+### Data Storage
+
+- **Database**: PostgreSQL via Drizzle ORM (`drizzle-orm/node-postgres`)
+- **Schema** (`shared/schema.ts`):
+  - `sessions` – Express session store (required by Replit Auth)
+  - `users` – UUID primary key, email, name, profile image, role (admin/worker), isOnline
+  - `tasks` – Serial PK, title, description, status (new/in_progress/done), priority (low/medium/high/crazy), category (prep/cook/clean/other), timeEstimate (minutes), assignedTo, createdBy, timestamps
+  - `messages` – Direct messages between users with read status
+  - `notifications` – Per-user notification records
+- **Migrations**: Drizzle Kit, run with `npm run db:push`
+
+### Shared Code
+
+- `shared/schema.ts` – Single source of truth for DB schema + Zod insert schemas
+- `shared/routes.ts` – Typed API contract (method + path + input/response schemas) consumed by both frontend hooks and backend routes; includes `buildUrl()` helper for path param substitution
+
+### Path Aliases
+
+| Alias | Resolves To |
+|-------|------------|
+| `@/*` | `client/src/*` |
+| `@shared/*` | `shared/*` |
+| `@assets/*` | `attached_assets/*` |
+
+## External Dependencies
+
+| Dependency | Purpose |
+|-----------|---------|
+| **Replit Auth (OIDC)** | Authentication provider — requires `ISSUER_URL`, `REPL_ID`, `SESSION_SECRET` env vars |
+| **PostgreSQL** | Primary database — requires `DATABASE_URL` env var |
+| **connect-pg-simple** | Stores Express sessions in PostgreSQL `sessions` table |
+| **Radix UI** | Accessible UI primitives underlying all shadcn/ui components |
+| **TanStack Query v5** | Server state caching and synchronization |
+| **canvas-confetti** | Celebration animation on task completion |
+| **date-fns** | Date formatting throughout the UI |
+| **wouter** | Lightweight client-side router |
+| **Drizzle ORM + drizzle-kit** | Type-safe ORM and migration tooling |
+| **Zod** | Runtime schema validation shared between client and server |
+| **memoizee** | Caches the OIDC config discovery call |
+| **WebSocket (ws)** | Native WebSocket server for real-time task/chat/presence events |
+
+### Required Environment Variables
+
+```
+DATABASE_URL       # PostgreSQL connection string
+SESSION_SECRET     # Secret for Express session signing
+REPL_ID            # Replit app ID for OIDC client
+ISSUER_URL         # OIDC issuer (defaults to https://replit.com/oidc)
+```

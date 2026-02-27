@@ -3,27 +3,68 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
+import { useAuth } from "@/hooks/use-auth";
+import { useWebSocket } from "@/hooks/use-websocket";
+import { Skeleton } from "@/components/ui/skeleton";
 import NotFound from "@/pages/not-found";
+import Login from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
+import Chat from "@/pages/chat";
+import Admin from "@/pages/admin";
 
-function Router() {
+function AppLayout() {
+  useWebSocket();
+
   return (
-    <Switch>
-      <Route path="/" component={Dashboard}/>
-      <Route component={NotFound} />
-    </Switch>
+    <SidebarProvider>
+      <div className="flex h-screen w-full overflow-hidden">
+        <AppSidebar />
+        <div className="flex flex-col flex-1 min-w-0">
+          <header className="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
+            <SidebarTrigger data-testid="button-sidebar-toggle" />
+          </header>
+          <main className="flex-1 overflow-hidden">
+            <Switch>
+              <Route path="/" component={Dashboard} />
+              <Route path="/chat" component={Chat} />
+              <Route path="/admin" component={Admin} />
+              <Route component={NotFound} />
+            </Switch>
+          </main>
+        </div>
+      </div>
+    </SidebarProvider>
   );
+}
+
+function AuthGate() {
+  const { user, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="space-y-3 w-64">
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-1/2" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) return <Login />;
+
+  return <AppLayout />;
 }
 
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        {/* Enforce RTL on the highest level visually */}
-        <div dir="rtl" className="min-h-screen bg-background font-sans selection:bg-primary/20">
-          <Router />
-          <Toaster />
-        </div>
+        <Toaster />
+        <AuthGate />
       </TooltipProvider>
     </QueryClientProvider>
   );

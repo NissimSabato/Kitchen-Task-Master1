@@ -1,65 +1,208 @@
 import type { Express } from "express";
 import type { Server } from "http";
+import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
-import { api } from "@shared/routes";
+import { isAuthenticated } from "./replit_integrations/auth/replitAuth";
+import { registerAuthRoutes } from "./replit_integrations/auth/routes";
 import { z } from "zod";
+import { insertTaskSchema, insertMessageSchema } from "@shared/schema";
 
-export async function registerRoutes(
-  httpServer: Server,
-  app: Express
-): Promise<Server> {
-  // Seed database initially
-  seedDatabase().catch(console.error);
+// Track connected WebSocket clients: userId → ws
+const clients = new Map<string, WebSocket>();
 
-  app.get(api.tasks.list.path, async (req, res) => {
-    const tasks = await storage.getTasks();
-    res.json(tasks);
+function broadcast(data: object) {
+  const payload = JSON.stringify(data);
+  clients.forEach((ws) => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(payload);
+  });
+}
+
+function sendTo(userId: string, data: object) {
+  const ws = clients.get(userId);
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
+}
+
+export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
+  // ===== WebSocket =====
+  const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
+
+  wss.on("connection", (ws, req) => {
+    const url = new URL(req.url!, `http://localhost`);
+    const userId = url.searchParams.get("userId");
+    if (userId) {
+      clients.set(userId, ws);
+      storage.setOnlineStatus(userId, true).then(() => {
+        broadcast({ type: "user_online", userId });
+      });
+    }
+
+    ws.on("message", async (data) => {
+      try {
+        const msg = JSON.parse(data.toString());
+        if (msg.type === "ping") ws.send(JSON.stringify({ type: "pong" }));
+      } catch (_) {}
+    });
+
+    ws.on("close", () => {
+      if (userId) {
+        clients.delete(userId);
+        storage.setOnlineStatus(userId, false).then(() => {
+          broadcast({ type: "user_offline", userId });
+        });
+      }
+    });
   });
 
-  app.get(api.tasks.get.path, async (req, res) => {
+  // ===== Auth Routes =====
+  registerAuthRoutes(app);
+
+  // ===== Users =====
+  app.get("/api/users", isAuthenticated, async (req, res) => {
+    const allUsers = await storage.getAllUsers();
+    res.json(allUsers);
+  });
+
+  app.put("/api/users/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (currentUser?.role !== "admin") return res.status(403).json({ message: "Forbidden" });
+    const updated = await storage.updateUser(req.params.id, req.body);
+    broadcast({ type: "user_updated", user: updated });
+    res.json(updated);
+  });
+
+  app.delete("/api/users/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (currentUser?.role !== "admin") return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteUser(req.params.id);
+    broadcast({ type: "user_deleted", userId: req.params.id });
+    res.status(204).send();
+  });
+
+  // ===== Tasks =====
+  app.get("/api/tasks", isAuthenticated, async (_req, res) => {
+    const allTasks = await storage.getTasks();
+    res.json(allTasks);
+  });
+
+  app.get("/api/tasks/:id", isAuthenticated, async (req, res) => {
     const task = await storage.getTask(Number(req.params.id));
-    if (!task) {
-      return res.status(404).json({ message: 'Task not found' });
-    }
+    if (!task) return res.status(404).json({ message: "Not found" });
     res.json(task);
   });
 
-  app.post(api.tasks.create.path, async (req, res) => {
+  app.post("/api/tasks", isAuthenticated, async (req: any, res) => {
     try {
-      const input = api.tasks.create.input.parse(req.body);
+      const input = insertTaskSchema.parse({ ...req.body, createdBy: req.user.claims.sub });
       const task = await storage.createTask(input);
+      // Notify all about new task
+      broadcast({ type: "task_created", task });
+      // Create notifications for all users
+      const allUsers = await storage.getAllUsers();
+      for (const u of allUsers) {
+        if (u.id !== req.user.claims.sub) {
+          const notif = await storage.createNotification({
+            userId: u.id,
+            type: "task",
+            title: "משימה חדשה",
+            body: task.title,
+            isRead: false,
+            refId: String(task.id),
+          });
+          sendTo(u.id, { type: "notification", notification: notif });
+        }
+      }
       res.status(201).json(task);
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        return res.status(400).json({
-          message: err.errors[0].message,
-          field: err.errors[0].path.join('.'),
-        });
-      }
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
       throw err;
     }
   });
 
-  app.put(api.tasks.update.path, async (req, res) => {
+  app.put("/api/tasks/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const input = api.tasks.update.input.parse(req.body);
-      const task = await storage.updateTask(Number(req.params.id), input);
+      const updates: any = { ...req.body };
+
+      // Auto-set timestamps based on status change
+      if (updates.status === "in_progress" && !updates.startedAt) {
+        updates.startedAt = new Date();
+      }
+      if (updates.status === "done" && !updates.completedAt) {
+        updates.completedAt = new Date();
+        updates.startedAt = updates.startedAt || new Date();
+      }
+
+      const task = await storage.updateTask(Number(req.params.id), updates);
+      broadcast({ type: "task_updated", task });
       res.json(task);
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        return res.status(400).json({
-          message: err.errors[0].message,
-          field: err.errors[0].path.join('.'),
-        });
-      }
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
       throw err;
     }
   });
 
-  app.delete(api.tasks.delete.path, async (req, res) => {
-    await storage.deleteTask(Number(req.params.id));
+  app.delete("/api/tasks/:id", isAuthenticated, async (req, res) => {
+    const id = Number(req.params.id);
+    await storage.deleteTask(id);
+    broadcast({ type: "task_deleted", taskId: id });
     res.status(204).send();
   });
+
+  // ===== Messages =====
+  app.get("/api/messages/:userId", isAuthenticated, async (req: any, res) => {
+    const me = req.user.claims.sub;
+    const conv = await storage.getConversation(me, req.params.userId);
+    res.json(conv);
+  });
+
+  app.post("/api/messages", isAuthenticated, async (req: any, res) => {
+    try {
+      const input = insertMessageSchema.parse({ ...req.body, senderId: req.user.claims.sub });
+      const message = await storage.createMessage(input);
+      // Send real-time to both parties
+      sendTo(input.senderId, { type: "new_message", message });
+      sendTo(input.receiverId, { type: "new_message", message });
+      // Notification for receiver
+      const sender = await storage.getUser(input.senderId);
+      const notif = await storage.createNotification({
+        userId: input.receiverId,
+        type: "message",
+        title: "הודעה חדשה",
+        body: `${sender?.firstName ?? "מישהו"}: ${input.text?.slice(0, 40) ?? "שלח תמונה"}`,
+        isRead: false,
+        refId: input.senderId,
+      });
+      sendTo(input.receiverId, { type: "notification", notification: notif });
+      res.status(201).json(message);
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      throw err;
+    }
+  });
+
+  app.put("/api/messages/:userId/read", isAuthenticated, async (req: any, res) => {
+    const me = req.user.claims.sub;
+    await storage.markMessagesRead(req.params.userId, me);
+    res.json({ success: true });
+  });
+
+  app.get("/api/messages/:userId/unread", isAuthenticated, async (req: any, res) => {
+    const count = await storage.getUnreadCount(req.user.claims.sub);
+    res.json({ count });
+  });
+
+  // ===== Notifications =====
+  app.get("/api/notifications", isAuthenticated, async (req: any, res) => {
+    const notifs = await storage.getNotifications(req.user.claims.sub);
+    res.json(notifs);
+  });
+
+  app.put("/api/notifications/read", isAuthenticated, async (req: any, res) => {
+    await storage.markAllNotificationsRead(req.user.claims.sub);
+    res.json({ success: true });
+  });
+
+  // ===== Seed =====
+  await seedDatabase();
 
   return httpServer;
 }
@@ -67,29 +210,9 @@ export async function registerRoutes(
 async function seedDatabase() {
   const existingTasks = await storage.getTasks();
   if (existingTasks.length === 0) {
-    await storage.createTask({
-      title: "לקצוץ ירקות לסלט",
-      description: "עגבניות, מלפפונים, בצל וגמבה דק דק",
-      status: "todo",
-      priority: "high",
-      category: "prep",
-      timeEstimate: 15
-    });
-    await storage.createTask({
-      title: "להכין רוטב סודי",
-      description: "כזה שהאורחים ישתגעו! מיונז, חרדל וקצת שום",
-      status: "in-progress",
-      priority: "crazy",
-      category: "cook",
-      timeEstimate: 5
-    });
-    await storage.createTask({
-      title: "לשטוף את הסירים",
-      description: "לא לשכוח את הסיר של האורז",
-      status: "todo",
-      priority: "medium",
-      category: "clean",
-      timeEstimate: 20
-    });
+    await storage.createTask({ title: "לקצוץ ירקות לסלט", description: "עגבניות, מלפפונים, בצל וגמבה דק דק", status: "new", priority: "high", category: "prep", timeEstimate: 15 });
+    await storage.createTask({ title: "להכין רוטב סודי", description: "מיונז, חרדל וקצת שום מרוסק", status: "in_progress", priority: "crazy", category: "cook", timeEstimate: 5, startedAt: new Date() });
+    await storage.createTask({ title: "לשטוף את הסירים הגדולים", description: "לא לשכוח את הסיר של האורז ואת המחבת", status: "new", priority: "medium", category: "clean", timeEstimate: 20 });
+    await storage.createTask({ title: "להכין בצק לפיצה", description: "לישה של 10 דקות לפחות", status: "done", priority: "high", category: "cook", timeEstimate: 30, startedAt: new Date(Date.now() - 3600000), completedAt: new Date() });
   }
 }
