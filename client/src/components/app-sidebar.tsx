@@ -343,46 +343,65 @@ export function AppSidebar() {
           )}
 
           {/* Main nav */}
-          <SidebarGroup>
-            <SidebarGroupLabel>ניווט ראשי</SidebarGroupLabel>
+          <SidebarGroup className="py-2">
+            <SidebarGroupLabel className="px-3 text-[11px] font-semibold tracking-wider text-sidebar-foreground/40 uppercase mb-1">
+              ניווט ראשי
+            </SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>
-                {navItems.filter((item) => allowedPages.includes(item.pageKey)).map((item) => (
-                  <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton asChild isActive={location === item.href} data-testid={`nav-${item.label}`}>
-                      <Link href={item.href} className="flex items-center gap-2">
-                        <item.icon className="w-4 h-4" />
-                        <span>{item.label}</span>
-                        {item.pageKey === "chat" && unread > 0 && (
-                          <Badge className="mr-auto bg-primary text-primary-foreground text-xs px-1.5 py-0">
-                            {unread}
-                          </Badge>
-                        )}
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
+              <div className="flex flex-col gap-0.5 px-2">
+                {navItems.filter((item) => allowedPages.includes(item.pageKey)).map((item) => {
+                  const active = location === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                        active
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
+                      }`}
+                      data-testid={`nav-${item.label}`}
+                    >
+                      <item.icon className={`w-4 h-4 shrink-0 ${active ? "text-primary-foreground" : ""}`} />
+                      <span className="flex-1">{item.label}</span>
+                      {item.pageKey === "chat" && unread > 0 && (
+                        <Badge className="bg-primary-foreground/20 text-primary-foreground text-xs px-1.5 py-0 min-w-[20px] h-4">
+                          {unread}
+                        </Badge>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
             </SidebarGroupContent>
           </SidebarGroup>
 
           {/* Admin nav */}
           {isAdmin && (
-            <SidebarGroup>
-              <SidebarGroupLabel>ניהול</SidebarGroupLabel>
+            <SidebarGroup className="py-2">
+              <SidebarGroupLabel className="px-3 text-[11px] font-semibold tracking-wider text-sidebar-foreground/40 uppercase mb-1">
+                ניהול
+              </SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu>
-                  {adminItems.map((item) => (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton asChild isActive={location === item.href}>
-                        <Link href={item.href} className="flex items-center gap-2">
-                          <item.icon className="w-4 h-4" />
-                          <span>{item.label}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
+                <div className="flex flex-col gap-0.5 px-2">
+                  {adminItems.map((item) => {
+                    const active = location === item.href;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                          active
+                            ? "bg-primary text-primary-foreground shadow-sm"
+                            : "text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
+                        }`}
+                      >
+                        <item.icon className={`w-4 h-4 shrink-0 ${active ? "text-primary-foreground" : ""}`} />
+                        <span>{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
               </SidebarGroupContent>
             </SidebarGroup>
           )}

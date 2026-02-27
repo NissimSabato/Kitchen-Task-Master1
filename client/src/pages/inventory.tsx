@@ -196,37 +196,46 @@ export default function InventoryPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="text-right">שם פריט</TableHead>
-                  <TableHead className="text-right">קטגוריה</TableHead>
                   <TableHead className="text-right">כמות</TableHead>
-                  <TableHead className="text-right">מינימום</TableHead>
-                  <TableHead className="text-right">עלות ליחידה</TableHead>
+                  <TableHead className="text-right">עלות ליח'</TableHead>
                   <TableHead className="text-right">ספק</TableHead>
                   <TableHead className="text-left">פעולות</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loadingInventory ? (
-                  <TableRow><TableCell colSpan={7} className="text-center py-8">טוען מלאי...</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="text-center py-8">טוען מלאי...</TableCell></TableRow>
                 ) : filteredInventory.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="text-center py-8">לא נמצאו פריטים</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="text-center py-8">לא נמצאו פריטים</TableCell></TableRow>
                 ) : (
-                  filteredInventory.map((item) => (
-                    <TableRow key={item.id} data-testid={`row-inventory-${item.id}`}>
-                      <TableCell className="font-medium">
+                  filteredInventory.map((item) => {
+                    const isLow = item.quantity <= item.minQuantity;
+                    return (
+                    <TableRow key={item.id} className={isLow ? "bg-destructive/5" : ""} data-testid={`row-inventory-${item.id}`}>
+                      <TableCell className="font-bold py-4">
                         <div className="flex items-center gap-2">
                           {item.name}
-                          {item.quantity <= item.minQuantity && (
-                            <Badge variant="destructive" className="mr-2" data-testid={`status-low-stock-${item.id}`}>מלאי נמוך</Badge>
+                          {isLow && (
+                            <Badge variant="destructive" className="text-[10px] px-1.5 py-0.5" data-testid={`status-low-stock-${item.id}`}>
+                              ⚠ נמוך
+                            </Badge>
                           )}
                         </div>
+                        {item.category && <div className="text-xs text-muted-foreground font-normal mt-0.5">{item.category}</div>}
                       </TableCell>
-                      <TableCell>{item.category || "-"}</TableCell>
-                      <TableCell>{item.quantity} {item.unit}</TableCell>
-                      <TableCell>{item.minQuantity} {item.unit}</TableCell>
-                      <TableCell>₪{( (item.costPerUnit || 0) / 100).toFixed(2)}</TableCell>
-                      <TableCell>{suppliers.find(s => s.id === item.supplierId)?.name || "-"}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
+                      <TableCell className="py-4">
+                        <span className={`font-bold text-base ${isLow ? "text-destructive" : "text-foreground"}`}>
+                          {item.quantity}
+                        </span>
+                        <span className="text-muted-foreground text-xs mr-1">{item.unit}</span>
+                        <div className="text-[10px] text-muted-foreground">מינ׳: {item.minQuantity}</div>
+                      </TableCell>
+                      <TableCell className="py-4 text-sm">₪{((item.costPerUnit || 0) / 100).toFixed(2)}</TableCell>
+                      <TableCell className="py-4 text-sm text-muted-foreground">
+                        {suppliers.find(s => s.id === item.supplierId)?.name || "-"}
+                      </TableCell>
+                      <TableCell className="py-4">
+                        <div className="flex items-center gap-1.5">
                           <TransactionDialog 
                             item={item} 
                             type="in" 
@@ -249,9 +258,9 @@ export default function InventoryPage() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="text-destructive"
+                              className="h-8 w-8 text-destructive hover:bg-destructive/10"
                               onClick={() => {
-                                if (confirm("האם אתה בטוח שברצונך למחוק פריט זה?")) {
+                                if (confirm("למחוק פריט זה?")) {
                                   deleteItemMutation.mutate(item.id);
                                 }
                               }}
@@ -263,7 +272,7 @@ export default function InventoryPage() {
                         </div>
                       </TableCell>
                     </TableRow>
-                  ))
+                  );})
                 )}
               </TableBody>
             </Table>

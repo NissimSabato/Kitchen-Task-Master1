@@ -322,40 +322,48 @@ export default function MaintenancePage() {
         </Card>
       </div>
 
-      <Card className="border-card-border bg-card/50">
-        <CardContent className="p-4 flex flex-wrap gap-4 items-center">
-          <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-medium">סנן לפי:</span>
-          </div>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-40 h-9" data-testid="filter-status">
-              <SelectValue placeholder="סטטוס" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">כל הסטטוסים</SelectItem>
-              <SelectItem value="open">פתוח</SelectItem>
-              <SelectItem value="in_progress">בטיפול</SelectItem>
-              <SelectItem value="resolved">טופל</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-            <SelectTrigger className="w-40 h-9" data-testid="filter-priority">
-              <SelectValue placeholder="עדיפות" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">כל העדיפויות</SelectItem>
-              <SelectItem value="low">נמוכה</SelectItem>
-              <SelectItem value="medium">בינונית</SelectItem>
-              <SelectItem value="high">גבוהה</SelectItem>
-              <SelectItem value="urgent">דחוף</SelectItem>
-            </SelectContent>
-          </Select>
-          <div className="mr-auto text-sm text-muted-foreground">
-            נמצאו {filteredLogs?.length || 0} דיווחים
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex flex-wrap gap-2 items-center">
+        <span className="text-sm font-medium text-muted-foreground flex items-center gap-1.5">
+          <Filter className="w-3.5 h-3.5" /> סטטוס:
+        </span>
+        {[
+          { value: "all", label: "הכל" },
+          { value: "open", label: "פתוח" },
+          { value: "in_progress", label: "בטיפול" },
+          { value: "resolved", label: "טופל" },
+        ].map((f) => (
+          <button
+            key={f.value}
+            onClick={() => setStatusFilter(f.value)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              statusFilter === f.value ? "bg-primary text-primary-foreground" : "bg-muted/60 text-muted-foreground hover:bg-muted"
+            }`}
+            data-testid={`filter-status-${f.value}`}
+          >
+            {f.label}
+          </button>
+        ))}
+        <span className="text-sm font-medium text-muted-foreground mr-2">עדיפות:</span>
+        {[
+          { value: "all", label: "הכל" },
+          { value: "urgent", label: "דחוף" },
+          { value: "high", label: "גבוהה" },
+          { value: "medium", label: "בינונית" },
+          { value: "low", label: "נמוכה" },
+        ].map((f) => (
+          <button
+            key={f.value}
+            onClick={() => setPriorityFilter(f.value)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              priorityFilter === f.value ? "bg-primary text-primary-foreground" : "bg-muted/60 text-muted-foreground hover:bg-muted"
+            }`}
+            data-testid={`filter-priority-${f.value}`}
+          >
+            {f.label}
+          </button>
+        ))}
+        <span className="mr-auto text-xs text-muted-foreground">{filteredLogs?.length || 0} דיווחים</span>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredLogs?.map((log) => {
@@ -416,8 +424,7 @@ export default function MaintenancePage() {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 mb-2">
                       <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center">
                         <span className="text-[10px] font-bold text-primary">
                           {assignedUser ? `${assignedUser.firstName?.[0]}${assignedUser.lastName?.[0]}` : "?"}
@@ -427,19 +434,26 @@ export default function MaintenancePage() {
                         {assignedUser ? `${assignedUser.firstName} ${assignedUser.lastName}` : "לא הוקצה"}
                       </span>
                     </div>
-                    {log.status !== "resolved" && (
-                      <Button 
-                        size="sm" 
-                        variant="outline" 
-                        className="h-8 text-xs border-green-500/30 text-green-600 hover:bg-green-500/10"
+
+                  {log.status !== "resolved" && (
+                    <div className="flex gap-2">
+                      {log.status === "open" && (
+                        <button
+                          className="flex-1 h-10 flex items-center justify-center gap-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-600 font-semibold text-sm transition-all active:scale-95"
+                          onClick={() => updateMutation.mutate({ id: log.id, data: { status: "in_progress" } })}
+                        >
+                          <Clock className="w-3.5 h-3.5" /> התחל טיפול
+                        </button>
+                      )}
+                      <button
+                        className="flex-1 h-10 flex items-center justify-center gap-1.5 rounded-lg bg-green-500/10 hover:bg-green-600/20 border border-green-500/30 text-green-600 font-semibold text-sm transition-all active:scale-95"
                         onClick={() => updateMutation.mutate({ id: log.id, data: { status: "resolved", resolvedAt: new Date() } })}
                         data-testid={`button-resolve-${log.id}`}
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 ml-1" />
-                        סמן כטופל
-                      </Button>
-                    )}
-                  </div>
+                        <CheckCircle2 className="w-3.5 h-3.5" /> סמן כטופל
+                      </button>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

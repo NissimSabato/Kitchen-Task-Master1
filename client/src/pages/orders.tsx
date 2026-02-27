@@ -222,23 +222,33 @@ function OrderCard({ order }: { order: OrderWithItems }) {
       )}
 
       {/* Actions */}
-      <div className="flex gap-2">
-        {order.status === "open" && (
-          <Button size="sm" className="flex-1 text-xs bg-orange-600 hover:bg-orange-700" onClick={handleSendToKitchen} disabled={sendToKitchen.isPending} data-testid={`button-send-kitchen-${order.id}`}>
-            <Send className="w-3.5 h-3.5 ml-1" /> שלח למטבח
-          </Button>
-        )}
-        {order.status === "cooking" && (
-          <Button size="sm" className="flex-1 text-xs bg-emerald-700 hover:bg-emerald-800" onClick={handleServed} data-testid={`button-served-${order.id}`}>
-            <CheckCircle2 className="w-3.5 h-3.5 ml-1" /> הוגש
-          </Button>
-        )}
-        {order.status === "served" && (
-          <Button size="sm" variant="outline" className="flex-1 text-xs border-border" onClick={handleClose}>
-            סגור הזמנה
-          </Button>
-        )}
-      </div>
+      {order.status === "open" && (
+        <button
+          className="w-full h-11 mt-1 flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-600 rounded-lg text-white font-bold text-sm transition-all active:scale-95"
+          onClick={handleSendToKitchen}
+          disabled={sendToKitchen.isPending}
+          data-testid={`button-send-kitchen-${order.id}`}
+        >
+          <Send className="w-4 h-4" /> {sendToKitchen.isPending ? "שולח..." : "שלח למטבח"}
+        </button>
+      )}
+      {order.status === "cooking" && (
+        <button
+          className="w-full h-11 mt-1 flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-600 rounded-lg text-white font-bold text-sm transition-all active:scale-95"
+          onClick={handleServed}
+          data-testid={`button-served-${order.id}`}
+        >
+          <CheckCircle2 className="w-4 h-4" /> סמן כהוגש
+        </button>
+      )}
+      {order.status === "served" && (
+        <button
+          className="w-full h-10 mt-1 flex items-center justify-center gap-2 bg-muted hover:bg-muted/80 rounded-lg text-muted-foreground font-medium text-sm transition-all border border-border"
+          onClick={handleClose}
+        >
+          סגור הזמנה
+        </button>
+      )}
     </Card>
   );
 }

@@ -100,59 +100,72 @@ function TaskCard({ task, onEdit }: { task: Task; onEdit: (t: Task) => void }) {
 
   return (
     <Card
-      className={`p-4 border cursor-pointer hover-elevate transition-all ${
+      className={`border transition-all ${
         task.status === "in_progress" ? "border-orange-700 task-in-progress" : "border-card-border"
-      } ${isCrazy ? "crazy-priority" : ""}`}
-      onClick={() => onEdit(task)}
+      } ${isCrazy ? "crazy-priority" : ""} overflow-hidden`}
       data-testid={`task-card-${task.id}`}
     >
-      <div className="flex items-start justify-between gap-2 mb-2">
-        <h3 className="font-bold text-foreground text-sm leading-tight line-clamp-2 flex-1">{task.title}</h3>
-        <button
-          className="text-muted-foreground shrink-0"
-          onClick={(e) => { e.stopPropagation(); deleteTask.mutate(task.id); }}
-          data-testid={`button-delete-task-${task.id}`}
-        >
-          <Trash2 className="w-4 h-4 text-destructive/70" />
-        </button>
-      </div>
+      {/* Card body - clickable for edit */}
+      <div className="p-3 cursor-pointer hover:bg-muted/20 transition-colors" onClick={() => onEdit(task)}>
+        <div className="flex items-start justify-between gap-2 mb-1.5">
+          <h3 className="font-bold text-foreground text-base leading-tight line-clamp-2 flex-1">{task.title}</h3>
+          <button
+            className="text-muted-foreground shrink-0 p-1 hover:text-destructive transition-colors"
+            onClick={(e) => { e.stopPropagation(); deleteTask.mutate(task.id); }}
+            data-testid={`button-delete-task-${task.id}`}
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
 
-      {task.description && (
-        <p className="text-xs text-muted-foreground mb-2 line-clamp-2">{task.description}</p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-1.5 mb-3">
-        <Badge className={`text-xs px-2 py-0.5 ${priorityCfg.color} border-0`}>
-          {isCrazy && <Zap className="w-3 h-3 inline mr-0.5" />}
-          {priorityCfg.label}
-        </Badge>
-        <Badge variant="outline" className="text-xs px-2 py-0.5 border-border text-muted-foreground">
-          {CATEGORY_CONFIG[task.category] ?? task.category}
-        </Badge>
-        {task.timeEstimate && (
-          <span className="text-xs text-muted-foreground flex items-center gap-0.5">
-            <Clock className="w-3 h-3" /> {task.timeEstimate} דק'
-          </span>
+        {task.description && (
+          <p className="text-xs text-muted-foreground mb-2 line-clamp-1">{task.description}</p>
         )}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge className={`text-xs px-2 py-0.5 ${priorityCfg.color} border-0`}>
+            {isCrazy && <Zap className="w-3 h-3 inline ml-0.5" />}
+            {priorityCfg.label}
+          </Badge>
+          <Badge variant="outline" className="text-xs px-1.5 py-0.5 border-border text-muted-foreground">
+            {CATEGORY_CONFIG[task.category] ?? task.category}
+          </Badge>
+          {task.timeEstimate && (
+            <span className="text-xs text-muted-foreground flex items-center gap-0.5">
+              <Clock className="w-3 h-3" /> {task.timeEstimate}′
+            </span>
+          )}
+          {task.status === "in_progress" && <ElapsedTimer startedAt={task.startedAt} />}
+        </div>
       </div>
 
-      {task.status === "in_progress" && <ElapsedTimer startedAt={task.startedAt} />}
-
-      <div className="flex gap-2 mt-2" onClick={(e) => e.stopPropagation()}>
+      {/* Big action button at bottom */}
+      <div onClick={(e) => e.stopPropagation()}>
         {task.status === "new" && (
-          <Button size="sm" variant="outline" className="flex-1 text-xs border-orange-700 text-orange-400" onClick={handleStart} data-testid={`button-start-${task.id}`}>
-            <Play className="w-3 h-3 ml-1" /> התחל
-          </Button>
+          <button
+            className="w-full h-11 flex items-center justify-center gap-2 bg-orange-900/40 hover:bg-orange-700 border-t border-orange-800 text-orange-300 hover:text-white font-bold text-sm transition-all active:scale-95"
+            onClick={handleStart}
+            data-testid={`button-start-${task.id}`}
+          >
+            <Play className="w-4 h-4 fill-current" /> התחל עכשיו
+          </button>
         )}
         {task.status === "in_progress" && (
-          <Button size="sm" className="flex-1 text-xs bg-emerald-700 text-white" onClick={handleDone} data-testid={`button-done-${task.id}`}>
-            <CheckCircle2 className="w-3 h-3 ml-1" /> סיים
-          </Button>
+          <button
+            className="w-full h-12 flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-600 border-t border-emerald-600 text-white font-bold text-base transition-all active:scale-95"
+            onClick={handleDone}
+            data-testid={`button-done-${task.id}`}
+          >
+            <CheckCircle2 className="w-5 h-5" /> סיים! ✓
+          </button>
         )}
         {task.status === "done" && (
-          <Button size="sm" variant="outline" className="flex-1 text-xs text-muted-foreground" onClick={handleUndo}>
-            בטל
-          </Button>
+          <button
+            className="w-full h-9 flex items-center justify-center gap-1 bg-muted/30 hover:bg-muted border-t border-border text-muted-foreground hover:text-foreground text-xs font-medium transition-all"
+            onClick={handleUndo}
+          >
+            בטל ← החזר
+          </button>
         )}
       </div>
     </Card>

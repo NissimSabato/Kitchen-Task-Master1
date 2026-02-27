@@ -24,6 +24,17 @@ A complete full-stack Hebrew-language restaurant management platform for Luciana
 - **Worker Permissions** – Admin controls which pages each worker can see
 - **Profile Editing** – Name and photo upload (base64) via sidebar profile modal
 
+## UX Design Principles (Updated Feb 2026)
+
+- **Action buttons**: Full-width at card bottom (h-11 for primary, h-12 for "done"), green/orange/amber colors by context
+- **Payment method**: 3 large visual icon+label buttons (מזומן/אשראי/העברה), NOT a Select dropdown
+- **Filters**: Always pill buttons (rounded-full), NOT Select dropdowns
+- **Cart items**: Quantity controls are h-10 full-border button layout inside card
+- **POS pay button**: h-16, green emerald, full-width with shadow
+- **Sidebar nav**: Custom Link with py-2.5, bg-primary when active (not SidebarMenuButton default)
+- **Inventory table**: 5 columns (name+category combined, quantity+min combined, cost, supplier, actions)
+- **Maintenance cards**: Inline "התחל טיפול" + "סמן כטופל" buttons (no DropdownMenu)
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.

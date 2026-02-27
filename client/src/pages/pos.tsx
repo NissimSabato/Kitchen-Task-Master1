@@ -168,18 +168,24 @@ export default function PosCashier() {
 
                 <div className="flex-1 overflow-hidden">
                   <TabsContent value="all" className="h-full m-0">
-                    <ScrollArea className="h-full p-6">
-                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    <ScrollArea className="h-full p-3">
+                      <div className="flex flex-col gap-2">
                         {items?.map((item) => (
                           <MenuItemCard key={item.id} item={item} onAdd={addToCart} />
                         ))}
+                        {!items?.length && (
+                          <div className="py-16 text-center text-muted-foreground">
+                            <Utensils className="w-10 h-10 mx-auto mb-3 opacity-20" />
+                            <p>אין פריטים בתפריט</p>
+                          </div>
+                        )}
                       </div>
                     </ScrollArea>
                   </TabsContent>
                   {categories?.map((cat) => (
                     <TabsContent key={cat.id} value={cat.id.toString()} className="h-full m-0">
-                      <ScrollArea className="h-full p-6">
-                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                      <ScrollArea className="h-full p-3">
+                        <div className="flex flex-col gap-2">
                           {items?.filter(i => i.categoryId === cat.id).map((item) => (
                             <MenuItemCard key={item.id} item={item} onAdd={addToCart} />
                           ))}
@@ -209,46 +215,44 @@ export default function PosCashier() {
                     <p>הסל ריק</p>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="space-y-2">
                     {cart.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-muted/50 border">
-                        <div className="flex-1 min-w-0">
-                          <p className="font-bold text-sm truncate">{item.name}</p>
-                          <p className="text-xs text-muted-foreground">{formatPrice(item.price)} ליחידה</p>
+                      <div key={item.id} className="rounded-xl border border-card-border bg-muted/30 overflow-hidden">
+                        <div className="flex items-center gap-2 px-3 py-2">
+                          <div className="flex-1 min-w-0">
+                            <p className="font-bold text-sm truncate">{item.name}</p>
+                            <p className="text-xs text-muted-foreground">{formatPrice(item.price)} ליח'</p>
+                          </div>
+                          <span className="font-black text-primary text-sm min-w-[52px] text-center">
+                            {formatPrice(item.price * item.quantity)}
+                          </span>
+                          <button
+                            className="p-1.5 text-destructive/60 hover:text-destructive transition-colors"
+                            onClick={() => removeFromCart(item.id)}
+                            data-testid={`button-remove-${item.id}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Button 
-                            size="icon" 
-                            variant="outline" 
-                            className="h-8 w-8" 
+                        <div className="flex border-t border-card-border">
+                          <button
+                            className="flex-1 h-10 flex items-center justify-center text-lg font-bold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                             onClick={() => updateQuantity(item.id, -1)}
                             data-testid={`button-qty-minus-${item.id}`}
                           >
-                            <Minus className="h-3 w-3" />
-                          </Button>
-                          <span className="w-8 text-center font-bold">{item.quantity}</span>
-                          <Button 
-                            size="icon" 
-                            variant="outline" 
-                            className="h-8 w-8" 
+                            <Minus className="h-4 w-4" />
+                          </button>
+                          <div className="flex-[1.5] h-10 flex items-center justify-center font-black text-lg border-x border-card-border">
+                            {item.quantity}
+                          </div>
+                          <button
+                            className="flex-1 h-10 flex items-center justify-center text-lg font-bold text-primary hover:bg-primary/10 transition-colors"
                             onClick={() => updateQuantity(item.id, 1)}
                             data-testid={`button-qty-plus-${item.id}`}
                           >
-                            <Plus className="h-3 w-3" />
-                          </Button>
+                            <Plus className="h-4 w-4" />
+                          </button>
                         </div>
-                        <div className="text-left min-w-[70px]">
-                          <p className="font-black text-sm">{formatPrice(item.price * item.quantity)}</p>
-                        </div>
-                        <Button 
-                          size="icon" 
-                          variant="ghost" 
-                          className="h-8 w-8 text-destructive hover:bg-destructive/10" 
-                          onClick={() => removeFromCart(item.id)}
-                          data-testid={`button-remove-${item.id}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
                       </div>
                     ))}
                   </div>
@@ -280,28 +284,27 @@ export default function PosCashier() {
 
                 <div className="space-y-1">
                   <Label className="text-xs">אמצעי תשלום</Label>
-                  <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                    <SelectTrigger className="h-9">
-                      <SelectValue placeholder="בחר תשלום" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="cash">
-                        <div className="flex items-center gap-2">
-                          <Banknote className="w-4 h-4" /> מזומן
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="card">
-                        <div className="flex items-center gap-2">
-                          <CreditCard className="w-4 h-4" /> כרטיס אשראי
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="transfer">
-                        <div className="flex items-center gap-2">
-                          <ArrowRightLeft className="w-4 h-4" /> העברה
-                        </div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { value: "cash", label: "מזומן", icon: Banknote },
+                      { value: "card", label: "אשראי", icon: CreditCard },
+                      { value: "transfer", label: "העברה", icon: ArrowRightLeft },
+                    ].map(({ value, label, icon: Icon }) => (
+                      <button
+                        key={value}
+                        onClick={() => setPaymentMethod(value)}
+                        className={`h-12 flex flex-col items-center justify-center gap-1 rounded-lg border text-xs font-bold transition-all active:scale-95 ${
+                          paymentMethod === value
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-card border-card-border text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                        }`}
+                        data-testid={`button-payment-${value}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="space-y-1">
@@ -361,15 +364,20 @@ export default function PosCashier() {
                 </div>
               </div>
             </CardContent>
-            <CardFooter className="p-4 border-t">
-              <Button 
-                className="w-full h-12 text-lg font-bold" 
+            <CardFooter className="p-3 border-t">
+              <button
+                className={`w-full h-16 rounded-xl flex items-center justify-center gap-3 font-black text-xl transition-all active:scale-95 ${
+                  cart.length === 0 || createOrderMutation.isPending
+                    ? "bg-muted text-muted-foreground cursor-not-allowed"
+                    : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/30"
+                }`}
                 onClick={handleCheckout}
                 disabled={createOrderMutation.isPending || cart.length === 0}
                 data-testid="button-pos-pay"
               >
-                <CreditCard className="ml-2 w-5 h-5" /> שלם {formatPrice(total)}
-              </Button>
+                <CreditCard className="w-6 h-6" />
+                {createOrderMutation.isPending ? "מעבד..." : `שלם ${formatPrice(total)}`}
+              </button>
             </CardFooter>
           </Card>
         </div>
@@ -448,39 +456,37 @@ export default function PosCashier() {
 }
 
 function MenuItemCard({ item, onAdd }: { item: MenuItem; onAdd: (item: MenuItem) => void }) {
-  const formatPrice = (agorot: number) => `₪${(agorot / 100).toFixed(2)}`;
-  
+  const formatPrice = (agorot: number) => `₪${(agorot / 100).toFixed(0)}`;
+  const available = item.isAvailable !== false;
+
   return (
-    <Card 
-      className={`overflow-hidden hover-elevate active-elevate-2 cursor-pointer border-card-border transition-all ${!item.isAvailable ? "opacity-60" : ""}`}
-      onClick={() => item.isAvailable && onAdd(item)}
+    <button
+      className={`w-full text-right rounded-xl border transition-all active:scale-95 overflow-hidden ${
+        available
+          ? "border-card-border bg-card hover:border-primary/50 hover:bg-primary/5 cursor-pointer"
+          : "border-border bg-muted/20 opacity-50 cursor-not-allowed"
+      }`}
+      onClick={() => available && onAdd(item)}
+      disabled={!available}
       data-testid={`card-menu-item-${item.id}`}
     >
-      <div className="aspect-[4/3] bg-muted relative">
-        {item.imageUrl ? (
-          <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-muted-foreground/20">
-            <Utensils className="w-12 h-12" />
-          </div>
-        )}
-        {!item.isAvailable && (
-          <div className="absolute inset-0 bg-background/60 flex items-center justify-center">
-            <Badge variant="destructive">חסר במלאי</Badge>
-          </div>
-        )}
-      </div>
-      <CardContent className="p-3">
-        <h4 className="font-bold text-sm mb-1 truncate">{item.name}</h4>
-        <div className="flex items-center justify-between">
-          <span className="text-primary font-black text-sm">{formatPrice(item.price)}</span>
+      <div className="p-3 flex items-center gap-3">
+        <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+          <Utensils className="w-5 h-5 text-primary" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-sm truncate">{item.name}</p>
           {item.preparationTime && (
-            <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+            <p className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5">
               <Clock className="w-2.5 h-2.5" /> {item.preparationTime} דק'
-            </span>
+            </p>
           )}
         </div>
-      </CardContent>
-    </Card>
+        <div className="shrink-0">
+          <span className="text-primary font-black text-base">{formatPrice(item.price)}</span>
+          {!available && <p className="text-[10px] text-destructive">אזל</p>}
+        </div>
+      </div>
+    </button>
   );
 }
