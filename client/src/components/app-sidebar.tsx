@@ -144,11 +144,13 @@ function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => 
   const { data: notifications } = useNotifications();
   const markAllRead = useMarkAllRead();
   const [, navigate] = useLocation();
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     if (open && notifications?.some((n) => !n.isRead)) {
       markAllRead.mutate();
     }
+    if (!open) setShowAll(false);
   }, [open]);
 
   const handleNotifClick = (type: string, refId: string | null) => {
@@ -158,7 +160,10 @@ function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => 
     else navigate("/");
   };
 
-  const unread = notifications?.filter((n) => !n.isRead).length ?? 0;
+  const allNotifs = notifications ?? [];
+  const unreadNotifs = allNotifs.filter((n) => !n.isRead);
+  const displayed = showAll ? allNotifs : unreadNotifs;
+  const unreadCount = unreadNotifs.length;
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -171,9 +176,9 @@ function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => 
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-primary" />
             <span className="font-bold text-sm text-foreground">התראות</span>
-            {unread > 0 && (
+            {unreadCount > 0 && (
               <Badge className="bg-destructive/20 text-destructive border-destructive/30 text-xs px-1.5 py-0">
-                {unread} חדשות
+                {unreadCount} חדשות
               </Badge>
             )}
           </div>
@@ -184,24 +189,31 @@ function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => 
 
         {/* List */}
         <div className="flex-1 overflow-y-auto divide-y divide-border/40">
-          {!notifications?.length ? (
+          {displayed.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-14 text-muted-foreground">
               <Bell className="w-10 h-10 opacity-15" />
-              <span className="text-sm">אין התראות</span>
+              <span className="text-sm font-medium">אין התראות חדשות</span>
+              {allNotifs.length > 0 && !showAll && (
+                <button
+                  onClick={() => setShowAll(true)}
+                  className="text-xs text-primary hover:underline mt-1"
+                >
+                  הצג היסטוריה ({allNotifs.length})
+                </button>
+              )}
             </div>
           ) : (
-            notifications.map((n) => {
+            displayed.map((n) => {
               const isTask = n.type === "task";
               return (
                 <button
                   key={n.id}
                   onClick={() => handleNotifClick(n.type, n.refId)}
                   className={`w-full text-right flex items-start gap-3 px-4 py-3.5 transition-colors active:scale-[0.99]
-                    ${!n.isRead ? "bg-primary/5" : ""}
+                    ${!n.isRead ? "bg-primary/5" : "opacity-60"}
                     hover:bg-muted/10`}
                   data-testid={`notification-item-${n.id}`}
                 >
-                  {/* Icon */}
                   <div className={`mt-0.5 w-8 h-8 rounded-full flex items-center justify-center shrink-0
                     ${isTask ? "bg-primary/15" : "bg-blue-500/15"}`}>
                     {isTask
@@ -209,8 +221,6 @@ function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => 
                       : <MessageCircle className="w-4 h-4 text-blue-400" />
                     }
                   </div>
-
-                  {/* Text */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
                       <span className={`text-sm font-semibold leading-snug ${!n.isRead ? "text-foreground" : "text-muted-foreground"}`}>
@@ -237,11 +247,19 @@ function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => 
         </div>
 
         {/* Footer */}
-        {(notifications?.length ?? 0) > 0 && (
-          <div className="px-4 py-2.5 border-t border-border bg-muted/5 shrink-0">
-            <span className="text-xs text-muted-foreground">{notifications?.length} התראות בסך הכל</span>
-          </div>
-        )}
+        <div className="px-4 py-2.5 border-t border-border bg-muted/5 shrink-0 flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">
+            {unreadCount > 0 ? `${unreadCount} לא נצפו` : "הכל נצפה"}
+          </span>
+          {allNotifs.length > 0 && (
+            <button
+              onClick={() => setShowAll((v) => !v)}
+              className="text-xs text-primary hover:underline"
+            >
+              {showAll ? "הסתר ישנות" : `הצג הכל (${allNotifs.length})`}
+            </button>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

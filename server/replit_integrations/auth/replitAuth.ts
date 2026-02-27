@@ -55,13 +55,16 @@ const ADMIN_EMAILS = ["nissim05832@gmail.com"];
 async function upsertUser(claims: any) {
   const email = claims["email"];
   const existing = await authStorage.getUser(claims["sub"]);
+
   const userData: any = {
     id: claims["sub"],
     email,
-    firstName: claims["first_name"],
-    lastName: claims["last_name"],
-    profileImageUrl: claims["profile_image_url"],
+    // Only use Replit claims for name/photo if the user hasn't set custom values
+    firstName: existing?.firstName || claims["first_name"] || null,
+    lastName: existing?.lastName || claims["last_name"] || null,
+    profileImageUrl: existing?.profileImageUrl || claims["profile_image_url"] || null,
   };
+
   if (!existing && ADMIN_EMAILS.includes(email)) {
     userData.role = "admin";
   }
