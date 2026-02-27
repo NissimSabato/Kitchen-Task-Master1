@@ -10,7 +10,10 @@ import {
   insertTaskSchema, insertMessageSchema, insertTaskTemplateSchema,
   insertOrderSchema, insertOrderItemSchema,
   insertAnnouncementSchema, insertAccessCodeSchema,
+  supplierOrders, supplierOrderItems,
 } from "@shared/schema";
+import { db } from "./db";
+import { eq, desc } from "drizzle-orm";
 
 // Track connected WebSocket clients: userId → ws
 const clients = new Map<string, WebSocket>();
@@ -974,6 +977,50 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       console.error("Camera AI analysis error:", err);
       res.status(500).json({ message: "שגיאה בניתוח תמונה", error: err.message });
     }
+  });
+
+  // ===== Supplier Orders =====
+  app.get("/api/supplier-orders", isAuthenticated, async (req, res) => {
+    try {
+      const orders = await db.select().from(supplierOrders).orderBy(desc(supplierOrders.createdAt)).limit(100);
+      const items = await db.select().from(supplierOrderItems);
+      const result = orders.map((o) => ({ ...o, items: items.filter((i) => i.orderId === o.id) }));
+      res.json(result);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/supplier-orders", isAuthenticated, async (req, res) => {
+    try {
+      const { items: orderItems, ...orderData } = req.body;
+      const [order] = await db.insert(supplierOrders).values({
+        ...orderData,
+        createdBy: (req as any).user?.claims?.sub,
+      }).returning();
+      if (orderItems?.length) {
+        await db.insert(supplierOrderItems).values(
+          orderItems.map((i: any) => ({ ...i, orderId: order.id }))
+        );
+      }
+      res.json(order);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.patch("/api/supplier-orders/:id", isAuthenticated, async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const updates: any = { ...req.body };
+      if (updates.status === "received" && !updates.receivedAt) updates.receivedAt = new Date();
+      const [updated] = await db.update(supplierOrders).set(updates).where(eq(supplierOrders.id, id)).returning();
+      res.json(updated);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.delete("/api/supplier-orders/:id", isAuthenticated, async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await db.delete(supplierOrders).where(eq(supplierOrders.id, id));
+      res.json({ ok: true });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 
   // ===== Seed =====

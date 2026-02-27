@@ -37,6 +37,7 @@ export default function PosCashier() {
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [tipPercent, setTipPercent] = useState<number | null>(null);
   const [customTip, setCustomTip] = useState("");
+  const [mobileView, setMobileView] = useState<"menu" | "cart">("menu");
 
   const { data: categories } = useQuery<MenuCategory[]>({
     queryKey: ["/api/menu/categories"],
@@ -88,6 +89,7 @@ export default function PosCashier() {
       }
       return [...prev, { ...item, quantity: 1 }];
     });
+    if (window.innerWidth < 768) setMobileView("cart");
   };
 
   const removeFromCart = (itemId: number) => {
@@ -143,10 +145,43 @@ export default function PosCashier() {
   const formatPrice = (agorot: number) => `₪${(agorot / 100).toFixed(2)}`;
 
   return (
-    <div className="flex flex-col h-full bg-background p-4 gap-4 overflow-hidden" dir="rtl">
+    <div className="flex flex-col h-full bg-background p-2 sm:p-4 gap-3 sm:gap-4 overflow-hidden" dir="rtl">
+      {/* Mobile tab bar */}
+      <div className="flex md:hidden gap-2 shrink-0">
+        <button
+          onClick={() => setMobileView("menu")}
+          className={`flex-1 h-11 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+            mobileView === "menu"
+              ? "bg-primary text-primary-foreground"
+              : "bg-card border border-card-border text-muted-foreground"
+          }`}
+          data-testid="button-mobile-menu-view"
+        >
+          <Utensils className="w-4 h-4" />
+          תפריט
+        </button>
+        <button
+          onClick={() => setMobileView("cart")}
+          className={`flex-1 h-11 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all relative ${
+            mobileView === "cart"
+              ? "bg-primary text-primary-foreground"
+              : "bg-card border border-card-border text-muted-foreground"
+          }`}
+          data-testid="button-mobile-cart-view"
+        >
+          <ShoppingCart className="w-4 h-4" />
+          עגלה
+          {cart.length > 0 && (
+            <span className="absolute top-1 right-2 w-5 h-5 rounded-full bg-destructive text-white text-[10px] font-black flex items-center justify-center">
+              {cart.length}
+            </span>
+          )}
+        </button>
+      </div>
+
       <div className="flex flex-1 gap-4 overflow-hidden">
         {/* Left: Menu Items */}
-        <div className="flex-[2] flex flex-col gap-4 overflow-hidden">
+        <div className={`flex-[2] flex flex-col gap-4 overflow-hidden ${mobileView !== "menu" ? "hidden md:flex" : "flex"}`}>
           <Card className="flex-1 flex flex-col overflow-hidden border-card-border">
             <CardHeader className="pb-2">
               <CardTitle className="text-xl font-bold flex items-center gap-2">
@@ -200,7 +235,7 @@ export default function PosCashier() {
         </div>
 
         {/* Right: Current Order */}
-        <div className="flex-1 flex flex-col gap-4 overflow-hidden min-w-[350px]">
+        <div className={`flex-1 flex flex-col gap-4 overflow-hidden md:min-w-[320px] ${mobileView !== "cart" ? "hidden md:flex" : "flex"}`}>
           <Card className="flex-1 flex flex-col overflow-hidden border-card-border">
             <CardHeader className="pb-2 border-b">
               <CardTitle className="text-xl font-bold flex items-center gap-2">

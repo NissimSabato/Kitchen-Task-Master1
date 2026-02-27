@@ -49,6 +49,11 @@ import {
   Truck,
   AlertTriangle,
   Search,
+  ShoppingBag,
+  Clock,
+  CheckCircle2,
+  Send,
+  Minus,
 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -59,6 +64,7 @@ import {
   type InventoryItem,
   type Supplier,
   type InventoryTransaction,
+  type SupplierOrder,
 } from "@shared/schema";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 
@@ -135,6 +141,40 @@ export default function InventoryPage() {
     },
   });
 
+  const { data: supplierOrdersList = [] } = useQuery<(SupplierOrder & { items: any[] })[]>({
+    queryKey: ["/api/supplier-orders"],
+  });
+
+  const createSupplierOrderMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const res = await apiRequest("POST", "/api/supplier-orders", data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/supplier-orders"] });
+      toast({ title: "הזמנה נשלחה לספק" });
+    },
+  });
+
+  const updateSupplierOrderMutation = useMutation({
+    mutationFn: async ({ id, ...data }: any) => {
+      const res = await apiRequest("PATCH", `/api/supplier-orders/${id}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/supplier-orders"] });
+      toast({ title: "הזמנה עודכנה" });
+    },
+  });
+
+  const deleteSupplierOrderMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/supplier-orders/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/supplier-orders"] });
+      toast({ title: "הזמנה נמחקה" });
+    },
+  });
+
   const filteredInventory = inventory.filter((item) =>
     item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     item.category?.toLowerCase().includes(searchTerm.toLowerCase())
@@ -168,7 +208,7 @@ export default function InventoryPage() {
       </div>
 
       <Tabs defaultValue="inventory" className="w-full">
-        <TabsList className="grid w-full max-w-md grid-cols-2">
+        <TabsList className="grid w-full max-w-xl grid-cols-3">
           <TabsTrigger value="inventory" data-testid="tab-inventory">
             <Package className="h-4 w-4 ml-2" />
             מלאי
@@ -176,6 +216,10 @@ export default function InventoryPage() {
           <TabsTrigger value="suppliers" data-testid="tab-suppliers">
             <Truck className="h-4 w-4 ml-2" />
             ספקים
+          </TabsTrigger>
+          <TabsTrigger value="supplier-orders" data-testid="tab-supplier-orders">
+            <ShoppingBag className="h-4 w-4 ml-2" />
+            הזמנות לספקים
           </TabsTrigger>
         </TabsList>
 
@@ -345,7 +389,245 @@ export default function InventoryPage() {
             )}
           </div>
         </TabsContent>
+
+        {/* ========= SUPPLIER ORDERS TAB ========= */}
+        <TabsContent value="supplier-orders" className="mt-6">
+          <SupplierOrdersTab
+            suppliers={suppliers}
+            inventory={inventory}
+            orders={supplierOrdersList}
+            onCreate={(data) => createSupplierOrderMutation.mutate(data)}
+            onUpdate={(id, data) => updateSupplierOrderMutation.mutate({ id, ...data })}
+            onDelete={(id) => { if (confirm("למחוק הזמנה זו?")) deleteSupplierOrderMutation.mutate(id); }}
+            isCreating={createSupplierOrderMutation.isPending}
+          />
+        </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+// ========= Supplier Orders Tab Component =========
+
+const ORDER_STATUS: Record<string, { label: string; color: string; icon: any }> = {
+  pending:  { label: "ממתין",   color: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",  icon: Clock },
+  sent:     { label: "נשלח",    color: "bg-blue-500/10 text-blue-500 border-blue-500/20",        icon: Send },
+  received: { label: "התקבל",   color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20", icon: CheckCircle2 },
+  cancelled:{ label: "בוטל",   color: "bg-destructive/10 text-destructive border-destructive/20", icon: Trash2 },
+};
+
+function SupplierOrdersTab({
+  suppliers, inventory, orders, onCreate, onUpdate, onDelete, isCreating
+}: {
+  suppliers: Supplier[];
+  inventory: InventoryItem[];
+  orders: (SupplierOrder & { items: any[] })[];
+  onCreate: (data: any) => void;
+  onUpdate: (id: number, data: any) => void;
+  onDelete: (id: number) => void;
+  isCreating: boolean;
+}) {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [supplierId, setSupplierId] = useState<string>("");
+  const [notes, setNotes] = useState("");
+  const [orderItems, setOrderItems] = useState<{ inventoryId: number; itemName: string; quantity: number; unit: string; costPerUnit: number }[]>([]);
+
+  const selectedSupplier = suppliers.find((s) => s.id === Number(supplierId));
+
+  const addOrderItem = (invItem: InventoryItem) => {
+    setOrderItems((prev) => {
+      const exists = prev.find((i) => i.inventoryId === invItem.id);
+      if (exists) return prev.map((i) => i.inventoryId === invItem.id ? { ...i, quantity: i.quantity + 1 } : i);
+      return [...prev, { inventoryId: invItem.id, itemName: invItem.name, quantity: 1, unit: invItem.unit, costPerUnit: invItem.costPerUnit ?? 0 }];
+    });
+  };
+
+  const removeOrderItem = (inventoryId: number) => setOrderItems((p) => p.filter((i) => i.inventoryId !== inventoryId));
+  const changeQty = (inventoryId: number, delta: number) => {
+    setOrderItems((p) => p.map((i) => i.inventoryId === inventoryId ? { ...i, quantity: Math.max(1, i.quantity + delta) } : i));
+  };
+
+  const totalCost = orderItems.reduce((sum, i) => sum + i.quantity * i.costPerUnit, 0);
+
+  const handleCreate = () => {
+    if (!supplierId) return;
+    const sup = suppliers.find((s) => s.id === Number(supplierId));
+    onCreate({
+      supplierId: Number(supplierId),
+      supplierName: sup?.name ?? "",
+      status: "pending",
+      totalCost,
+      notes: notes || null,
+      items: orderItems,
+    });
+    setDialogOpen(false);
+    setSupplierId(""); setNotes(""); setOrderItems([]);
+  };
+
+  const supplierInventory = supplierId
+    ? inventory.filter((i) => i.supplierId === Number(supplierId))
+    : inventory;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <h2 className="text-xl font-semibold">הזמנות לספקים</h2>
+        <Button onClick={() => setDialogOpen(true)} className="gap-2" data-testid="button-create-supplier-order">
+          <Plus className="w-4 h-4" /> הזמנה חדשה
+        </Button>
+      </div>
+
+      {orders.length === 0 ? (
+        <Card>
+          <CardContent className="py-16 text-center text-muted-foreground">
+            <ShoppingBag className="w-12 h-12 mx-auto mb-3 opacity-20" />
+            <p>אין הזמנות לספקים עדיין</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {orders.map((order) => {
+            const cfg = ORDER_STATUS[order.status] ?? ORDER_STATUS.pending;
+            const Icon = cfg.icon;
+            return (
+              <Card key={order.id} data-testid={`card-supplier-order-${order.id}`}>
+                <CardContent className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="font-bold">{order.supplierName || "ספק לא ידוע"}</span>
+                        <Badge className={`text-xs gap-1 ${cfg.color}`}>
+                          <Icon className="w-3 h-3" />
+                          {cfg.label}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {order.items.length} פריטים · סה"כ: ₪{((order.totalCost ?? 0) / 100).toFixed(0)}
+                      </p>
+                      {order.notes && <p className="text-xs text-muted-foreground/70 mt-1">{order.notes}</p>}
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {order.items.slice(0, 5).map((item, idx) => (
+                          <Badge key={idx} variant="outline" className="text-xs">
+                            {item.itemName} ×{item.quantity}{item.unit}
+                          </Badge>
+                        ))}
+                        {order.items.length > 5 && <Badge variant="outline" className="text-xs">+{order.items.length - 5}</Badge>}
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1 shrink-0">
+                      {order.status === "pending" && (
+                        <Button size="sm" variant="outline" className="h-8 text-xs border-blue-500/30 text-blue-400 hover:bg-blue-500/10"
+                          onClick={() => onUpdate(order.id, { status: "sent" })} data-testid={`button-mark-sent-${order.id}`}>
+                          <Send className="w-3 h-3 ml-1" /> שלח
+                        </Button>
+                      )}
+                      {order.status === "sent" && (
+                        <Button size="sm" variant="outline" className="h-8 text-xs border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
+                          onClick={() => onUpdate(order.id, { status: "received" })} data-testid={`button-mark-received-${order.id}`}>
+                          <CheckCircle2 className="w-3 h-3 ml-1" /> התקבל
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" className="h-8 text-xs text-destructive hover:bg-destructive/10"
+                        onClick={() => onDelete(order.id)} data-testid={`button-delete-supplier-order-${order.id}`}>
+                        <Trash2 className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Create Order Dialog */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col overflow-hidden p-0" dir="rtl">
+          <DialogHeader className="px-5 pt-5 pb-3 border-b border-border shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              <ShoppingBag className="w-5 h-5 text-primary" /> הזמנה חדשה לספק
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col flex-1 overflow-hidden">
+            <div className="px-5 pt-4 pb-3 shrink-0 space-y-3">
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1 block">ספק *</Label>
+                <Select value={supplierId} onValueChange={setSupplierId}>
+                  <SelectTrigger data-testid="select-supplier-order-supplier">
+                    <SelectValue placeholder="בחר ספק" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {suppliers.map((s) => (
+                      <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1 block">הערות</Label>
+                <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="הוראות מיוחדות..." className="h-9" />
+              </div>
+            </div>
+
+            <div className="px-5 shrink-0">
+              <Label className="text-xs text-muted-foreground mb-2 block">פריטי מלאי להזמנה</Label>
+              <div className="max-h-40 overflow-y-auto space-y-1 border border-border rounded-lg p-2">
+                {supplierInventory.length === 0 ? (
+                  <p className="text-xs text-muted-foreground text-center py-4">
+                    {supplierId ? "אין פריטים לספק זה" : "בחר ספק לראות פריטים"}
+                  </p>
+                ) : supplierInventory.map((item) => (
+                  <button key={item.id} onClick={() => addOrderItem(item)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded hover:bg-primary/10 transition-colors text-right gap-2"
+                    data-testid={`button-add-order-item-${item.id}`}>
+                    <span className="text-sm">{item.name}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-muted-foreground">{item.unit}</span>
+                      <Plus className="w-3.5 h-3.5 text-primary" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {orderItems.length > 0 && (
+              <div className="px-5 mt-3 shrink-0">
+                <Label className="text-xs text-muted-foreground mb-2 block">פריטים שנבחרו</Label>
+                <div className="space-y-1 max-h-32 overflow-y-auto">
+                  {orderItems.map((item) => (
+                    <div key={item.inventoryId} className="flex items-center gap-2 bg-muted/30 rounded px-2 py-1.5">
+                      <span className="flex-1 text-sm truncate">{item.itemName}</span>
+                      <button onClick={() => changeQty(item.inventoryId, -1)} className="w-6 h-6 flex items-center justify-center rounded hover:bg-muted">
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="text-sm font-bold w-6 text-center">{item.quantity}</span>
+                      <button onClick={() => changeQty(item.inventoryId, 1)} className="w-6 h-6 flex items-center justify-center rounded hover:bg-primary/10 text-primary">
+                        <Plus className="w-3 h-3" />
+                      </button>
+                      <span className="text-xs text-muted-foreground">{item.unit}</span>
+                      <button onClick={() => removeOrderItem(item.inventoryId)} className="w-6 h-6 flex items-center justify-center text-muted-foreground hover:text-destructive">
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground mt-2">סה"כ משוער: ₪{(totalCost / 100).toFixed(0)}</p>
+              </div>
+            )}
+
+            <div className="px-5 py-4 border-t border-border shrink-0 mt-auto">
+              <div className="flex gap-2">
+                <Button onClick={handleCreate} disabled={!supplierId || orderItems.length === 0 || isCreating}
+                  className="flex-1 h-11" data-testid="button-submit-supplier-order">
+                  <ShoppingBag className="w-4 h-4 ml-1" />
+                  {isCreating ? "שולח..." : `שלח הזמנה (${orderItems.length} פריטים)`}
+                </Button>
+                <Button variant="outline" onClick={() => setDialogOpen(false)} className="h-11 px-4">ביטול</Button>
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

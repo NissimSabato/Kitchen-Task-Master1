@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
   SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
-  SidebarHeader, SidebarFooter,
+  SidebarHeader, SidebarFooter, useSidebar,
 } from "@/components/ui/sidebar";
 import {
   LayoutDashboard, MessageCircle, ShieldCheck,
@@ -276,6 +276,7 @@ function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => 
 export function AppSidebar() {
   const { user, logout } = useAuth();
   const [location] = useLocation();
+  const { setOpenMobile } = useSidebar();
   const { data: notifications } = useNotifications();
   const { data: users } = useUsers();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -355,6 +356,7 @@ export function AppSidebar() {
                     <Link
                       key={item.href}
                       href={item.href}
+                      onClick={() => setOpenMobile(false)}
                       className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
                         active
                           ? "bg-primary text-primary-foreground shadow-sm"
@@ -390,6 +392,7 @@ export function AppSidebar() {
                       <Link
                         key={item.href}
                         href={item.href}
+                        onClick={() => setOpenMobile(false)}
                         className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
                           active
                             ? "bg-primary text-primary-foreground shadow-sm"

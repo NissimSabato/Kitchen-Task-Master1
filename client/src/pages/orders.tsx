@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useOrders, useCreateOrder, useUpdateOrder, useDeleteOrder, useSendToKitchen, type OrderWithItems } from "@/hooks/use-orders";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -12,9 +13,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import {
   ClipboardList, Plus, Trash2, ChefHat, Send, CheckCircle2,
-  Table2, X, UtensilsCrossed, Clock
+  Table2, X, UtensilsCrossed, Clock, Utensils, Minus
 } from "lucide-react";
 import { format } from "date-fns";
+import type { MenuItem, MenuCategory } from "@shared/schema";
 
 type OrderStatus = "open" | "cooking" | "served" | "closed";
 
@@ -42,34 +44,43 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
   const [tableNumber, setTableNumber] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [notes, setNotes] = useState("");
-  const [items, setItems] = useState<OrderItem[]>([{ dishName: "", quantity: 1, notes: "" }]);
+  const [items, setItems] = useState<OrderItem[]>([]);
+  const [menuCatFilter, setMenuCatFilter] = useState<number | null>(null);
 
-  const addItem = () => setItems((p) => [...p, { dishName: "", quantity: 1, notes: "" }]);
+  const { data: menuCategories = [] } = useQuery<MenuCategory[]>({ queryKey: ["/api/menu/categories"] });
+  const { data: menuItems = [] } = useQuery<MenuItem[]>({ queryKey: ["/api/menu/items"] });
+
+  const filteredMenu = menuCatFilter
+    ? menuItems.filter((m) => m.categoryId === menuCatFilter && m.isAvailable)
+    : menuItems.filter((m) => m.isAvailable);
+
+  const addFromMenu = (menuItem: MenuItem) => {
+    setItems((prev) => {
+      const existing = prev.find((i) => i.dishName === menuItem.name);
+      if (existing) return prev.map((i) => i.dishName === menuItem.name ? { ...i, quantity: i.quantity + 1 } : i);
+      return [...prev, { dishName: menuItem.name, quantity: 1, notes: "" }];
+    });
+  };
+
   const removeItem = (i: number) => setItems((p) => p.filter((_, idx) => idx !== i));
-  const updateItem = (i: number, field: keyof OrderItem, value: string | number) => {
-    setItems((p) => p.map((item, idx) => idx === i ? { ...item, [field]: value } : item));
+  const changeQty = (i: number, delta: number) => {
+    setItems((p) => p.map((item, idx) => {
+      if (idx !== i) return item;
+      const q = Math.max(1, item.quantity + delta);
+      return { ...item, quantity: q };
+    }));
   };
 
   const handleSubmit = () => {
     if (!tableNumber) return;
-    const validItems = items.filter((i) => i.dishName.trim());
-    if (!validItems.length) return;
+    if (!items.length) { toast({ title: "יש להוסיף לפחות מנה אחת", variant: "destructive" }); return; }
     createOrder.mutate(
-      {
-        tableNumber: Number(tableNumber),
-        customerName: customerName || undefined,
-        notes: notes || undefined,
-        status: "open",
-        items: validItems,
-      },
+      { tableNumber: Number(tableNumber), customerName: customerName || undefined, notes: notes || undefined, status: "open", items },
       {
         onSuccess: () => {
           toast({ title: `הזמנה לשולחן ${tableNumber} נוצרה!` });
           onClose();
-          setTableNumber("");
-          setCustomerName("");
-          setNotes("");
-          setItems([{ dishName: "", quantity: 1, notes: "" }]);
+          setTableNumber(""); setCustomerName(""); setNotes(""); setItems([]); setMenuCatFilter(null);
         },
       }
     );
@@ -77,85 +88,102 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-card border-card-border text-foreground max-w-lg max-h-[90vh] overflow-y-auto" dir="rtl">
-        <DialogHeader>
+      <DialogContent className="bg-card border-card-border text-foreground max-w-2xl max-h-[92vh] flex flex-col overflow-hidden p-0" dir="rtl">
+        <DialogHeader className="px-5 pt-5 pb-3 border-b border-border shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <ClipboardList className="w-5 h-5 text-primary" /> הזמנה חדשה
           </DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+        <div className="flex flex-col flex-1 overflow-hidden">
+          {/* Table + Customer */}
+          <div className="grid grid-cols-2 gap-3 px-5 pt-4 pb-3 shrink-0">
             <div>
-              <Label>מספר שולחן *</Label>
-              <Input
-                type="number"
-                value={tableNumber}
-                onChange={(e) => setTableNumber(e.target.value)}
-                placeholder="1"
-                className="bg-background border-input mt-1 h-11"
-                data-testid="input-table-number"
-              />
+              <Label className="text-xs text-muted-foreground">מספר שולחן *</Label>
+              <Input type="number" value={tableNumber} onChange={(e) => setTableNumber(e.target.value)}
+                placeholder="1" className="bg-background border-input mt-1 h-11" data-testid="input-table-number" />
             </div>
             <div>
-              <Label>שם לקוח</Label>
-              <Input
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="אופציונלי"
-                className="bg-background border-input mt-1 h-11"
-              />
+              <Label className="text-xs text-muted-foreground">שם לקוח</Label>
+              <Input value={customerName} onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="אופציונלי" className="bg-background border-input mt-1 h-11" />
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <Label>פריטים *</Label>
-              <Button type="button" size="sm" variant="outline" onClick={addItem} className="h-7 text-xs border-border">
-                <Plus className="w-3.5 h-3.5 ml-1" /> הוסף
-              </Button>
-            </div>
-            <div className="space-y-2">
-              {items.map((item, i) => (
-                <div key={i} className="flex gap-2 items-start">
-                  <Input
-                    value={item.dishName}
-                    onChange={(e) => updateItem(i, "dishName", e.target.value)}
-                    placeholder="שם המנה"
-                    className="bg-background border-input h-10 flex-1"
-                    data-testid={`input-dish-name-${i}`}
-                  />
-                  <Input
-                    type="number"
-                    value={item.quantity}
-                    onChange={(e) => updateItem(i, "quantity", Number(e.target.value))}
-                    className="bg-background border-input h-10 w-16 shrink-0 text-center"
-                    min={1}
-                  />
-                  <button onClick={() => removeItem(i)} className="mt-2 shrink-0">
-                    <X className="w-4 h-4 text-muted-foreground hover:text-destructive" />
-                  </button>
-                </div>
+          {/* Menu category pills */}
+          <div className="px-5 shrink-0">
+            <Label className="text-xs text-muted-foreground mb-2 block">בחר מהתפריט</Label>
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-2">
+              <button onClick={() => setMenuCatFilter(null)}
+                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${!menuCatFilter ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                הכל
+              </button>
+              {menuCategories.map((c) => (
+                <button key={c.id} onClick={() => setMenuCatFilter(c.id)}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${menuCatFilter === c.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  {c.name}
+                </button>
               ))}
             </div>
           </div>
 
-          <div>
-            <Label>הערות</Label>
-            <Textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="אלרגיות, בקשות מיוחדות..."
-              className="bg-background border-input mt-1 resize-none"
-              rows={2}
-            />
+          {/* Menu items grid */}
+          <div className="flex-1 overflow-y-auto px-5 pb-2">
+            <div className="grid grid-cols-2 gap-2 pb-2">
+              {filteredMenu.map((m) => (
+                <button key={m.id} onClick={() => addFromMenu(m)}
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-card-border bg-muted/30 hover:bg-primary/10 hover:border-primary/40 transition-all text-right active:scale-95"
+                  data-testid={`button-menu-select-${m.id}`}>
+                  <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                    <Utensils className="w-4 h-4 text-primary" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold truncate">{m.name}</p>
+                    <p className="text-[11px] text-primary font-black">₪{(m.price / 100).toFixed(0)}</p>
+                  </div>
+                  <Plus className="w-4 h-4 text-primary shrink-0" />
+                </button>
+              ))}
+              {filteredMenu.length === 0 && (
+                <div className="col-span-2 py-8 text-center text-muted-foreground text-sm">אין מנות בקטגוריה זו</div>
+              )}
+            </div>
           </div>
 
-          <div className="flex gap-2 pt-2">
-            <Button onClick={handleSubmit} className="flex-1" disabled={!tableNumber || createOrder.isPending} data-testid="button-create-order">
-              <ClipboardList className="w-4 h-4 ml-1" /> צור הזמנה
-            </Button>
-            <Button variant="outline" onClick={onClose} className="border-border">ביטול</Button>
+          {/* Selected items */}
+          {items.length > 0 && (
+            <div className="px-5 pb-3 border-t border-border pt-3 shrink-0">
+              <p className="text-xs font-semibold text-muted-foreground mb-2">פריטים שנבחרו ({items.length})</p>
+              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                {items.map((item, i) => (
+                  <div key={i} className="flex items-center gap-2 bg-muted/30 rounded-lg px-3 py-1.5">
+                    <span className="flex-1 text-sm font-medium truncate">{item.dishName}</span>
+                    <button onClick={() => changeQty(i, -1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-muted transition-colors">
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="text-sm font-black w-6 text-center">{item.quantity}</span>
+                    <button onClick={() => changeQty(i, 1)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-primary/10 text-primary transition-colors">
+                      <Plus className="w-3 h-3" />
+                    </button>
+                    <button onClick={() => removeItem(i)} className="w-6 h-6 rounded flex items-center justify-center hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Notes + Submit */}
+          <div className="px-5 pb-5 space-y-3 shrink-0 border-t border-border pt-3">
+            <Textarea value={notes} onChange={(e) => setNotes(e.target.value)}
+              placeholder="אלרגיות, בקשות מיוחדות..." className="bg-background border-input resize-none h-14" rows={2} />
+            <div className="flex gap-2">
+              <Button onClick={handleSubmit} className="flex-1 h-11" disabled={!tableNumber || createOrder.isPending} data-testid="button-create-order">
+                <ClipboardList className="w-4 h-4 ml-1" /> צור הזמנה {items.length > 0 ? `(${items.length} פריטים)` : ""}
+              </Button>
+              <Button variant="outline" onClick={onClose} className="border-border h-11 px-4">ביטול</Button>
+            </div>
           </div>
         </div>
       </DialogContent>

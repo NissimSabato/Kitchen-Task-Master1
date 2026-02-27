@@ -408,3 +408,37 @@ export const cameraAlerts = pgTable("camera_alerts", {
 export const insertCameraAlertSchema = createInsertSchema(cameraAlerts).omit({ id: true, createdAt: true, resolvedAt: true });
 export type CameraAlert = typeof cameraAlerts.$inferSelect;
 export type InsertCameraAlert = z.infer<typeof insertCameraAlertSchema>;
+
+// ========= SUPPLIER ORDERS =========
+
+export const supplierOrders = pgTable("supplier_orders", {
+  id: serial("id").primaryKey(),
+  supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+  supplierName: varchar("supplier_name", { length: 200 }),
+  status: varchar("status", { length: 50 }).notNull().default("pending"),
+  totalCost: integer("total_cost").default(0),
+  notes: text("notes"),
+  createdBy: varchar("created_by").references(() => users.id),
+  orderedAt: timestamp("ordered_at").defaultNow(),
+  receivedAt: timestamp("received_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const supplierOrderItems = pgTable("supplier_order_items", {
+  id: serial("id").primaryKey(),
+  orderId: integer("order_id").notNull().references(() => supplierOrders.id, { onDelete: "cascade" }),
+  inventoryId: integer("inventory_id").references(() => inventory.id, { onDelete: "set null" }),
+  itemName: varchar("item_name", { length: 200 }).notNull(),
+  quantity: real("quantity").notNull(),
+  unit: varchar("unit", { length: 50 }).default("יח'"),
+  costPerUnit: integer("cost_per_unit").default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertSupplierOrderSchema = createInsertSchema(supplierOrders).omit({ id: true, createdAt: true, receivedAt: true });
+export type SupplierOrder = typeof supplierOrders.$inferSelect;
+export type InsertSupplierOrder = z.infer<typeof insertSupplierOrderSchema>;
+
+export const insertSupplierOrderItemSchema = createInsertSchema(supplierOrderItems).omit({ id: true, createdAt: true });
+export type SupplierOrderItem = typeof supplierOrderItems.$inferSelect;
+export type InsertSupplierOrderItem = z.infer<typeof insertSupplierOrderItemSchema>;
