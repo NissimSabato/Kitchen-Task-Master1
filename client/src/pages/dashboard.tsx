@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useTasks, useCreateTask, useUpdateTask, useDeleteTask } from "@/hooks/use-tasks";
+import { useTemplates, useCreateTemplate, useDeleteTemplate } from "@/hooks/use-templates";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,9 +16,10 @@ import { useForm } from "react-hook-form";
 import confetti from "canvas-confetti";
 import {
   Flame, CheckCircle2, Clock, Trash2, PlusCircle, Play,
-  ChefHat, Zap, Utensils, AlertTriangle, Timer
+  ChefHat, Zap, Utensils, AlertTriangle, Timer, BookTemplate,
+  Star, Filter, X, Save
 } from "lucide-react";
-import type { Task } from "@shared/schema";
+import type { Task, TaskTemplate } from "@shared/schema";
 
 type Status = "new" | "in_progress" | "done";
 
@@ -40,6 +42,14 @@ const CATEGORY_CONFIG: Record<string, string> = {
   clean: "ניקיון",
   other: "אחר",
 };
+
+const CATEGORY_FILTERS = [
+  { value: "all", label: "הכל" },
+  { value: "prep", label: "הכנות" },
+  { value: "cook", label: "בישול" },
+  { value: "clean", label: "ניקיון" },
+  { value: "other", label: "אחר" },
+];
 
 function ElapsedTimer({ startedAt }: { startedAt: Date | string | null }) {
   const [elapsed, setElapsed] = useState("");
@@ -99,7 +109,7 @@ function TaskCard({ task, onEdit }: { task: Task; onEdit: (t: Task) => void }) {
       <div className="flex items-start justify-between gap-2 mb-2">
         <h3 className="font-bold text-foreground text-sm leading-tight line-clamp-2 flex-1">{task.title}</h3>
         <button
-          className="text-muted-foreground visibility-hidden group-hover:visible shrink-0"
+          className="text-muted-foreground shrink-0"
           onClick={(e) => { e.stopPropagation(); deleteTask.mutate(task.id); }}
           data-testid={`button-delete-task-${task.id}`}
         >
@@ -152,6 +162,12 @@ function TaskCard({ task, onEdit }: { task: Task; onEdit: (t: Task) => void }) {
 function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () => void; task: Task | null }) {
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
+  const createTemplate = useCreateTemplate();
+  const deleteTemplate = useDeleteTemplate();
+  const { data: templates } = useTemplates();
+  const [showTemplates, setShowTemplates] = useState(false);
+  const { toast } = useToast();
+
   const { register, handleSubmit, reset, setValue, watch } = useForm({
     defaultValues: {
       title: "", description: "", priority: "medium", category: "prep", timeEstimate: "",
@@ -164,7 +180,33 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
     } else {
       reset({ title: "", description: "", priority: "medium", category: "prep", timeEstimate: "" });
     }
+    setShowTemplates(false);
   }, [task, open, reset]);
+
+  const applyTemplate = (tmpl: TaskTemplate) => {
+    reset({
+      title: tmpl.title,
+      description: tmpl.description ?? "",
+      priority: tmpl.priority,
+      category: tmpl.category,
+      timeEstimate: tmpl.timeEstimate ? String(tmpl.timeEstimate) : "",
+    });
+    setShowTemplates(false);
+  };
+
+  const saveAsTemplate = () => {
+    const values = watch();
+    if (!values.title) return;
+    createTemplate.mutate({
+      title: values.title,
+      description: values.description || undefined,
+      priority: values.priority,
+      category: values.category,
+      timeEstimate: values.timeEstimate ? Number(values.timeEstimate) : undefined,
+    } as any, {
+      onSuccess: () => toast({ title: "תבנית נשמרה!" }),
+    });
+  };
 
   const onSubmit = (data: any) => {
     const payload = { ...data, timeEstimate: data.timeEstimate ? Number(data.timeEstimate) : undefined };
@@ -181,6 +223,49 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
         <DialogHeader>
           <DialogTitle>{task ? "עריכת משימה" : "משימה חדשה"}</DialogTitle>
         </DialogHeader>
+
+        {/* Templates section */}
+        {!task && (
+          <div className="mb-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full border-dashed border-primary/40 text-primary/80 hover:bg-primary/10"
+              onClick={() => setShowTemplates(!showTemplates)}
+              data-testid="button-show-templates"
+            >
+              <Star className="w-3.5 h-3.5 ml-1" />
+              {showTemplates ? "סגור תבניות" : "בחר מתבנית"}
+            </Button>
+            {showTemplates && (
+              <div className="mt-2 border border-border rounded-lg overflow-hidden">
+                {!templates?.length ? (
+                  <p className="p-3 text-sm text-muted-foreground text-center">אין תבניות עדיין. שמור משימה כתבנית</p>
+                ) : (
+                  templates.map((tmpl) => (
+                    <div key={tmpl.id} className="flex items-center gap-2 p-2 hover:bg-muted/40 border-b border-border/50 last:border-0">
+                      <button
+                        className="flex-1 text-right text-sm font-medium text-foreground"
+                        onClick={() => applyTemplate(tmpl)}
+                        data-testid={`button-template-${tmpl.id}`}
+                      >
+                        {tmpl.title}
+                        <span className="text-xs text-muted-foreground mr-2">
+                          {CATEGORY_CONFIG[tmpl.category]} · {PRIORITY_CONFIG[tmpl.priority]?.label}
+                        </span>
+                      </button>
+                      <button onClick={() => deleteTemplate.mutate(tmpl.id)}>
+                        <X className="w-3.5 h-3.5 text-muted-foreground hover:text-destructive" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
             <Label>כותרת *</Label>
@@ -228,6 +313,11 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
             <Button type="submit" className="flex-1" disabled={createTask.isPending || updateTask.isPending} data-testid="button-save-task">
               {task ? "שמור שינויים" : "הוסף משימה"}
             </Button>
+            {!task && (
+              <Button type="button" variant="outline" size="icon" title="שמור כתבנית" onClick={saveAsTemplate} className="border-border shrink-0" data-testid="button-save-template">
+                <Save className="w-4 h-4" />
+              </Button>
+            )}
             <Button type="button" variant="outline" onClick={onClose} className="border-border">ביטול</Button>
           </div>
         </form>
@@ -241,6 +331,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const [formOpen, setFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState("all");
 
   const columns: Status[] = ["new", "in_progress", "done"];
 
@@ -259,7 +350,16 @@ export default function Dashboard() {
     );
   }
 
+  const filteredTasks = categoryFilter === "all"
+    ? (tasks ?? [])
+    : (tasks ?? []).filter((t) => t.category === categoryFilter);
+
   const grouped = columns.reduce((acc, s) => {
+    acc[s] = filteredTasks.filter((t) => t.status === s);
+    return acc;
+  }, {} as Record<Status, Task[]>);
+
+  const allGrouped = columns.reduce((acc, s) => {
     acc[s] = tasks?.filter((t) => t.status === s) ?? [];
     return acc;
   }, {} as Record<Status, Task[]>);
@@ -290,11 +390,29 @@ export default function Dashboard() {
           const cfg = STATUS_CONFIG[s];
           return (
             <Card key={s} className="p-2.5 sm:p-3 bg-card border-card-border text-center">
-              <div className={`text-xl sm:text-2xl font-black ${cfg.color}`}>{grouped[s].length}</div>
+              <div className={`text-xl sm:text-2xl font-black ${cfg.color}`}>{allGrouped[s].length}</div>
               <div className="text-xs text-muted-foreground mt-0.5">{cfg.label}</div>
             </Card>
           );
         })}
+      </div>
+
+      {/* Category Filter */}
+      <div className="flex gap-2 mb-4 overflow-x-auto pb-1">
+        {CATEGORY_FILTERS.map((f) => (
+          <button
+            key={f.value}
+            onClick={() => setCategoryFilter(f.value)}
+            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              categoryFilter === f.value
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted/60 text-muted-foreground hover:bg-muted"
+            }`}
+            data-testid={`filter-${f.value}`}
+          >
+            {f.label}
+          </button>
+        ))}
       </div>
 
       {/* KDS Board */}
@@ -319,9 +437,9 @@ export default function Dashboard() {
                   <TaskCard key={task.id} task={task} onEdit={(t) => { setEditingTask(t); setFormOpen(true); }} />
                 ))}
                 {colTasks.length === 0 && (
-                  <div className="flex flex-col items-center justify-center h-32 text-center">
-                    <ChefHat className="w-8 h-8 text-muted-foreground/30 mb-2" />
-                    <p className="text-xs text-muted-foreground/50">אין משימות כאן</p>
+                  <div className="h-32 flex flex-col items-center justify-center text-muted-foreground/40 text-sm">
+                    <ChefHat className="w-8 h-8 mb-2" />
+                    <span>ריק</span>
                   </div>
                 )}
               </div>
@@ -330,11 +448,7 @@ export default function Dashboard() {
         })}
       </div>
 
-      <TaskFormDialog
-        open={formOpen}
-        onClose={() => { setFormOpen(false); setEditingTask(null); }}
-        task={editingTask}
-      />
+      <TaskFormDialog open={formOpen} onClose={() => { setFormOpen(false); setEditingTask(null); }} task={editingTask} />
     </div>
   );
 }

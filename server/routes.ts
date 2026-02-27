@@ -5,7 +5,7 @@ import { storage } from "./storage";
 import { isAuthenticated } from "./replit_integrations/auth/replitAuth";
 import { registerAuthRoutes } from "./replit_integrations/auth/routes";
 import { z } from "zod";
-import { insertTaskSchema, insertMessageSchema } from "@shared/schema";
+import { insertTaskSchema, insertMessageSchema, insertTaskTemplateSchema, insertOrderSchema, insertOrderItemSchema } from "@shared/schema";
 
 // Track connected WebSocket clients: userId → ws
 const clients = new Map<string, WebSocket>();
@@ -119,14 +119,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         targetId: String(task.id),
         details: `יצירת משימה: "${task.title}"`,
       });
-      broadcast({ type: "task_created", task });
+      broadcast({ type: "task_created", task, priority: task.priority });
       const allUsers = await storage.getAllUsers();
       for (const u of allUsers) {
         if (u.id !== req.user.claims.sub) {
           const notif = await storage.createNotification({
             userId: u.id,
             type: "task",
-            title: "משימה חדשה",
+            title: task.priority === "crazy" ? "⚠️ משימה דחופה מטורפת!" : "משימה חדשה",
             body: task.title,
             isRead: false,
             refId: String(task.id),
@@ -172,6 +172,122 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
     broadcast({ type: "task_deleted", taskId: id });
     res.status(204).send();
+  });
+
+  // ===== Task Templates =====
+  app.get("/api/templates", isAuthenticated, async (_req, res) => {
+    const templates = await storage.getTemplates();
+    res.json(templates);
+  });
+
+  app.post("/api/templates", isAuthenticated, async (req: any, res) => {
+    try {
+      const input = insertTaskTemplateSchema.parse({ ...req.body, createdBy: req.user.claims.sub });
+      const template = await storage.createTemplate(input);
+      res.status(201).json(template);
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      throw err;
+    }
+  });
+
+  app.delete("/api/templates/:id", isAuthenticated, async (req: any, res) => {
+    await storage.deleteTemplate(Number(req.params.id));
+    res.status(204).send();
+  });
+
+  // ===== Orders =====
+  app.get("/api/orders", isAuthenticated, async (_req, res) => {
+    const allOrders = await storage.getOrders();
+    // Attach items to each order
+    const withItems = await Promise.all(
+      allOrders.map(async (order) => ({
+        ...order,
+        items: await storage.getOrderItems(order.id),
+      }))
+    );
+    res.json(withItems);
+  });
+
+  app.post("/api/orders", isAuthenticated, async (req: any, res) => {
+    try {
+      const { items, ...orderData } = req.body;
+      const input = insertOrderSchema.parse({ ...orderData, createdBy: req.user.claims.sub });
+      const order = await storage.createOrder(input);
+      // Add items
+      const savedItems = [];
+      if (Array.isArray(items)) {
+        for (const item of items) {
+          const saved = await storage.addOrderItem({
+            orderId: order.id,
+            dishName: item.dishName,
+            quantity: item.quantity ?? 1,
+            notes: item.notes ?? null,
+          });
+          savedItems.push(saved);
+        }
+      }
+      await storage.createLog({
+        action: "create_order",
+        userId: req.user.claims.sub,
+        targetId: String(order.id),
+        details: `הזמנה חדשה לשולחן ${order.tableNumber}`,
+      });
+      broadcast({ type: "order_created", order: { ...order, items: savedItems } });
+      res.status(201).json({ ...order, items: savedItems });
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      throw err;
+    }
+  });
+
+  app.put("/api/orders/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { items, ...updateData } = req.body;
+      const order = await storage.updateOrder(Number(req.params.id), updateData);
+      broadcast({ type: "order_updated", order });
+      res.json(order);
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      throw err;
+    }
+  });
+
+  app.delete("/api/orders/:id", isAuthenticated, async (req: any, res) => {
+    await storage.deleteOrder(Number(req.params.id));
+    broadcast({ type: "order_deleted", orderId: Number(req.params.id) });
+    res.status(204).send();
+  });
+
+  // Send order to kitchen — create tasks from order items
+  app.post("/api/orders/:id/send-to-kitchen", isAuthenticated, async (req: any, res) => {
+    const orderId = Number(req.params.id);
+    const order = await storage.getOrder(orderId);
+    if (!order) return res.status(404).json({ message: "הזמנה לא נמצאה" });
+    const items = await storage.getOrderItems(orderId);
+    const createdTasks = [];
+    for (const item of items) {
+      const task = await storage.createTask({
+        title: `${item.dishName}${item.quantity > 1 ? ` x${item.quantity}` : ""} — שולחן ${order.tableNumber}`,
+        description: item.notes ?? undefined,
+        status: "new",
+        priority: "high",
+        category: "cook",
+        orderId,
+        createdBy: req.user.claims.sub,
+      });
+      await storage.updateOrderItem(item.id, { taskId: task.id });
+      broadcast({ type: "task_created", task, priority: task.priority });
+      createdTasks.push(task);
+    }
+    await storage.updateOrder(orderId, { status: "cooking" });
+    await storage.createLog({
+      action: "send_to_kitchen",
+      userId: req.user.claims.sub,
+      targetId: String(orderId),
+      details: `שולחן ${order.tableNumber} — ${items.length} פריטים נשלחו למטבח`,
+    });
+    res.json({ success: true, tasks: createdTasks });
   });
 
   // ===== Messages =====
@@ -252,7 +368,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           refId: null,
         });
         sendTo(u.id, { type: "notification", notification: notif });
-        // Also send as chat message
         const message = await storage.createMessage({
           senderId: req.user.claims.sub,
           receiverId: u.id,

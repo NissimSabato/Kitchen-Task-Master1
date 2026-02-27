@@ -42,6 +42,7 @@ export const tasks = pgTable("tasks", {
   timeEstimate: integer("time_estimate"), // in minutes
   assignedTo: varchar("assigned_to").references(() => users.id),
   createdBy: varchar("created_by").references(() => users.id),
+  orderId: integer("order_id"), // link to order if created from an order
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),
   createdAt: timestamp("created_at").defaultNow(),
@@ -53,6 +54,54 @@ export type InsertTask = z.infer<typeof insertTaskSchema>;
 export type CreateTaskRequest = InsertTask;
 export type UpdateTaskRequest = Partial<InsertTask>;
 export type TaskResponse = Task;
+
+// ========= TASK TEMPLATES =========
+
+export const taskTemplates = pgTable("task_templates", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  description: text("description"),
+  priority: text("priority").notNull().default("medium"),
+  category: text("category").notNull().default("prep"),
+  timeEstimate: integer("time_estimate"),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertTaskTemplateSchema = createInsertSchema(taskTemplates).omit({ id: true, createdAt: true });
+export type TaskTemplate = typeof taskTemplates.$inferSelect;
+export type InsertTaskTemplate = z.infer<typeof insertTaskTemplateSchema>;
+
+// ========= ORDERS (Table Management) =========
+
+export const orders = pgTable("orders", {
+  id: serial("id").primaryKey(),
+  tableNumber: integer("table_number").notNull(),
+  customerName: text("customer_name"),
+  status: text("status").notNull().default("open"), // 'open' | 'cooking' | 'served' | 'closed'
+  notes: text("notes"),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertOrderSchema = createInsertSchema(orders).omit({ id: true, createdAt: true, updatedAt: true });
+export type Order = typeof orders.$inferSelect;
+export type InsertOrder = z.infer<typeof insertOrderSchema>;
+
+export const orderItems = pgTable("order_items", {
+  id: serial("id").primaryKey(),
+  orderId: integer("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+  dishName: text("dish_name").notNull(),
+  quantity: integer("quantity").notNull().default(1),
+  notes: text("notes"),
+  taskId: integer("task_id"), // FK to tasks when kitchen task created
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertOrderItemSchema = createInsertSchema(orderItems).omit({ id: true, createdAt: true });
+export type OrderItem = typeof orderItems.$inferSelect;
+export type InsertOrderItem = z.infer<typeof insertOrderItemSchema>;
 
 // ========= MESSAGES (Chat) =========
 

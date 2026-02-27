@@ -1,9 +1,11 @@
 import { db } from "./db";
 import {
-  tasks, users, messages, notifications, activityLogs,
+  tasks, users, messages, notifications, activityLogs, taskTemplates, orders, orderItems,
   type Task, type InsertTask, type User, type UpsertUser,
   type Message, type InsertMessage, type Notification, type InsertNotification,
   type ActivityLog, type InsertActivityLog,
+  type TaskTemplate, type InsertTaskTemplate,
+  type Order, type InsertOrder, type OrderItem, type InsertOrderItem,
 } from "@shared/schema";
 import { eq, and, or, desc, gte, lte } from "drizzle-orm";
 
@@ -22,6 +24,22 @@ export interface IStorage {
   createTask(task: InsertTask): Promise<Task>;
   updateTask(id: number, updates: Partial<InsertTask>): Promise<Task>;
   deleteTask(id: number): Promise<void>;
+
+  // Task Templates
+  getTemplates(): Promise<TaskTemplate[]>;
+  createTemplate(template: InsertTaskTemplate): Promise<TaskTemplate>;
+  deleteTemplate(id: number): Promise<void>;
+
+  // Orders
+  getOrders(): Promise<Order[]>;
+  getOrder(id: number): Promise<Order | undefined>;
+  createOrder(order: InsertOrder): Promise<Order>;
+  updateOrder(id: number, updates: Partial<InsertOrder>): Promise<Order>;
+  deleteOrder(id: number): Promise<void>;
+  getOrderItems(orderId: number): Promise<OrderItem[]>;
+  addOrderItem(item: InsertOrderItem): Promise<OrderItem>;
+  updateOrderItem(id: number, updates: Partial<InsertOrderItem>): Promise<OrderItem>;
+  deleteOrderItem(id: number): Promise<void>;
 
   // Messages
   getConversation(userId1: string, userId2: string): Promise<Message[]>;
@@ -98,6 +116,62 @@ export class DatabaseStorage implements IStorage {
 
   async deleteTask(id: number): Promise<void> {
     await db.delete(tasks).where(eq(tasks.id, id));
+  }
+
+  // ===== Task Templates =====
+  async getTemplates(): Promise<TaskTemplate[]> {
+    return await db.select().from(taskTemplates).orderBy(desc(taskTemplates.createdAt));
+  }
+
+  async createTemplate(template: InsertTaskTemplate): Promise<TaskTemplate> {
+    const [t] = await db.insert(taskTemplates).values(template).returning();
+    return t;
+  }
+
+  async deleteTemplate(id: number): Promise<void> {
+    await db.delete(taskTemplates).where(eq(taskTemplates.id, id));
+  }
+
+  // ===== Orders =====
+  async getOrders(): Promise<Order[]> {
+    return await db.select().from(orders).orderBy(desc(orders.createdAt));
+  }
+
+  async getOrder(id: number): Promise<Order | undefined> {
+    const [order] = await db.select().from(orders).where(eq(orders.id, id));
+    return order;
+  }
+
+  async createOrder(order: InsertOrder): Promise<Order> {
+    const [newOrder] = await db.insert(orders).values(order).returning();
+    return newOrder;
+  }
+
+  async updateOrder(id: number, updates: Partial<InsertOrder>): Promise<Order> {
+    const [updated] = await db.update(orders).set({ ...updates, updatedAt: new Date() }).where(eq(orders.id, id)).returning();
+    return updated;
+  }
+
+  async deleteOrder(id: number): Promise<void> {
+    await db.delete(orders).where(eq(orders.id, id));
+  }
+
+  async getOrderItems(orderId: number): Promise<OrderItem[]> {
+    return await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  }
+
+  async addOrderItem(item: InsertOrderItem): Promise<OrderItem> {
+    const [newItem] = await db.insert(orderItems).values(item).returning();
+    return newItem;
+  }
+
+  async updateOrderItem(id: number, updates: Partial<InsertOrderItem>): Promise<OrderItem> {
+    const [updated] = await db.update(orderItems).set(updates).where(eq(orderItems.id, id)).returning();
+    return updated;
+  }
+
+  async deleteOrderItem(id: number): Promise<void> {
+    await db.delete(orderItems).where(eq(orderItems.id, id));
   }
 
   // ===== Messages =====

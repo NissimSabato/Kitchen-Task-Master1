@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/sidebar";
 import {
   ChefHat, LayoutDashboard, MessageCircle, ShieldCheck,
-  Bell, LogOut, Circle, Flame,
+  Bell, LogOut, Circle, Flame, ClipboardList,
 } from "lucide-react";
 import type { User } from "@shared/schema";
 
@@ -28,6 +28,7 @@ function getDisplayName(u: User) {
 
 const navItems = [
   { href: "/", label: "לוח מטבח", icon: LayoutDashboard },
+  { href: "/orders", label: "הזמנות", icon: ClipboardList },
   { href: "/chat", label: "צ'אט", icon: MessageCircle },
 ];
 

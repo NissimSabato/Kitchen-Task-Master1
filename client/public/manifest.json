@@ -1,0 +1,21 @@
+{
+  "name": "מטבח PRO",
+  "short_name": "מטבח PRO",
+  "description": "מערכת ניהול מטבח חכמה",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#f97316",
+  "orientation": "portrait-primary",
+  "lang": "he",
+  "dir": "rtl",
+  "icons": [
+    { "src": "/favicon.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/favicon.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "categories": ["productivity", "food"],
+  "shortcuts": [
+    { "name": "לוח מטבח", "url": "/", "description": "פתח את לוח המטבח" },
+    { "name": "הזמנות", "url": "/orders", "description": "נהל הזמנות שולחנות" }
+  ]
+}

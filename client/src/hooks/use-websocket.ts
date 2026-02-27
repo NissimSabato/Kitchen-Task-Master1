@@ -2,6 +2,27 @@ import { useEffect, useRef, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 
+function playCrazyAlert() {
+  try {
+    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const play = (freq: number, start: number, duration: number, vol = 0.4) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+      gain.gain.setValueAtTime(vol, ctx.currentTime + start);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + duration);
+      osc.start(ctx.currentTime + start);
+      osc.stop(ctx.currentTime + start + duration);
+    };
+    play(880, 0, 0.12);
+    play(1100, 0.14, 0.12);
+    play(880, 0.28, 0.12);
+    play(1320, 0.42, 0.25);
+  } catch (_) {}
+}
+
 export function useWebSocket() {
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -18,6 +39,9 @@ export function useWebSocket() {
         const msg = JSON.parse(event.data);
         switch (msg.type) {
           case "task_created":
+            qc.invalidateQueries({ queryKey: ["/api/tasks"] });
+            if (msg.priority === "crazy") playCrazyAlert();
+            break;
           case "task_updated":
           case "task_deleted":
             qc.invalidateQueries({ queryKey: ["/api/tasks"] });
@@ -34,6 +58,11 @@ export function useWebSocket() {
           case "user_updated":
           case "user_deleted":
             qc.invalidateQueries({ queryKey: ["/api/users"] });
+            break;
+          case "order_created":
+          case "order_updated":
+          case "order_deleted":
+            qc.invalidateQueries({ queryKey: ["/api/orders"] });
             break;
         }
       } catch (_) {}

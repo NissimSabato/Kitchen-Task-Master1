@@ -13,11 +13,13 @@ import Login from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
 import Chat from "@/pages/chat";
 import Admin from "@/pages/admin";
+import Orders from "@/pages/orders";
 
 const PAGE_TITLES: Record<string, string> = {
   "/": "לוח המטבח",
   "/chat": "צ'אט צוות",
   "/admin": "פאנל מנהל",
+  "/orders": "הזמנות שולחנות",
 };
 
 function AppLayout() {
@@ -43,6 +45,7 @@ function AppLayout() {
               <Route path="/" component={Dashboard} />
               <Route path="/chat" component={Chat} />
               <Route path="/admin" component={Admin} />
+              <Route path="/orders" component={Orders} />
               <Route component={NotFound} />
             </Switch>
           </main>

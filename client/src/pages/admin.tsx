@@ -34,7 +34,7 @@ import {
   ShieldCheck, Users, Trash2, Crown, Circle, Search, Filter,
   CheckCircle2, Flame, Clock, Zap, PlusCircle, Edit2, Send,
   Megaphone, MessageCircle, BarChart2, ScrollText, Settings2,
-  LayoutDashboard, ChefHat, AlertTriangle, Activity,
+  LayoutDashboard, ChefHat, AlertTriangle, Activity, FileText, Trophy,
 } from "lucide-react";
 import type { User, Task, ActivityLog } from "@shared/schema";
 import { useForm } from "react-hook-form";
@@ -70,6 +70,7 @@ const ACTION_LABELS: Record<string, string> = {
 // ─── Dashboard Tab ─────────────────────────────────────────────────────────
 
 function DashboardTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
+  const [reportOpen, setReportOpen] = useState(false);
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const todayTasks = tasks.filter((t) => t.createdAt && new Date(t.createdAt) >= today);
   const doneToday  = tasks.filter((t) => t.status === "done" && t.completedAt && new Date(t.completedAt) >= today);
@@ -153,7 +154,18 @@ function DashboardTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
 
       {/* Online workers */}
       <Card className="p-4 bg-card border-card-border">
-        <h3 className="font-bold text-sm text-foreground mb-3">עובדים מחוברים ({online.length})</h3>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-bold text-sm text-foreground">עובדים מחוברים ({online.length})</h3>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-primary/40 text-primary h-8 text-xs"
+            onClick={() => setReportOpen(true)}
+            data-testid="button-shift-report"
+          >
+            <FileText className="w-3.5 h-3.5 ml-1" /> דוח משמרת
+          </Button>
+        </div>
         {online.length === 0 ? (
           <p className="text-muted-foreground text-sm">אף אחד לא מחובר כרגע</p>
         ) : (
@@ -171,6 +183,86 @@ function DashboardTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
           </div>
         )}
       </Card>
+
+      {/* End of Shift Report Dialog */}
+      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
+        <DialogContent className="bg-card border-card-border text-foreground max-w-md max-h-[90vh] overflow-y-auto" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileText className="w-5 h-5 text-primary" /> דוח סיום משמרת
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            {/* Today summary */}
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { label: "משימות נוצרו", value: todayTasks.length, color: "text-blue-400" },
+                { label: "הושלמו", value: doneToday.length, color: "text-emerald-400" },
+                { label: "נותרו", value: todayTasks.filter((t) => t.status !== "done").length, color: "text-orange-400" },
+                { label: "פעילות עכשיו", value: active.length, color: "text-yellow-400" },
+              ].map((s) => (
+                <div key={s.label} className="p-3 rounded-lg bg-muted/40 border border-border/50 text-center">
+                  <div className={`text-2xl font-black ${s.color}`}>{s.value}</div>
+                  <div className="text-xs text-muted-foreground">{s.label}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Top performer */}
+            {(() => {
+              const topUser = users.map((u) => ({
+                user: u,
+                done: doneToday.filter((t) => t.assignedTo === u.id).length,
+              })).sort((a, b) => b.done - a.done)[0];
+              if (!topUser || topUser.done === 0) return null;
+              return (
+                <div className="p-3 rounded-lg bg-yellow-950/30 border border-yellow-800/40 flex items-center gap-3">
+                  <Trophy className="w-8 h-8 text-yellow-400 shrink-0" />
+                  <div>
+                    <div className="text-xs text-yellow-400 font-semibold">עובד היום</div>
+                    <div className="font-bold text-foreground">{getDisplayName(topUser.user)}</div>
+                    <div className="text-xs text-muted-foreground">{topUser.done} משימות הושלמו</div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Average time */}
+            {avgMin !== null && (
+              <div className="p-3 rounded-lg bg-muted/40 border border-border/50 flex items-center gap-3">
+                <Clock className="w-6 h-6 text-violet-400 shrink-0" />
+                <div>
+                  <div className="text-xs text-muted-foreground">זמן ממוצע להשלמת משימה</div>
+                  <div className="font-bold text-foreground">{avgMin} דקות</div>
+                </div>
+              </div>
+            )}
+
+            {/* Category breakdown */}
+            <div>
+              <div className="text-xs font-semibold text-muted-foreground mb-2">לפי קטגוריה (היום)</div>
+              <div className="space-y-1.5">
+                {["prep", "cook", "clean", "other"].map((cat) => {
+                  const count = todayTasks.filter((t) => t.category === cat).length;
+                  const done = todayTasks.filter((t) => t.category === cat && t.status === "done").length;
+                  if (count === 0) return null;
+                  return (
+                    <div key={cat} className="flex items-center gap-2 text-sm">
+                      <span className="text-muted-foreground w-16">{CATEGORY_LABELS[cat]}</span>
+                      <div className="flex-1 h-2 bg-muted/60 rounded-full overflow-hidden">
+                        <div className="h-full bg-primary rounded-full" style={{ width: `${count > 0 ? (done / count) * 100 : 0}%` }} />
+                      </div>
+                      <span className="text-xs text-muted-foreground shrink-0">{done}/{count}</span>
+                    </div>
+                  );
+                }).filter(Boolean)}
+              </div>
+            </div>
+
+            <Button className="w-full" onClick={() => setReportOpen(false)}>סגור דוח</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -797,6 +889,47 @@ function StatsTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
           <div className="text-xs text-muted-foreground">סה"כ</div>
         </Card>
       </div>
+
+      {/* Per-worker completion time leaderboard */}
+      <Card className="p-4 bg-card border-card-border">
+        <h3 className="font-bold text-sm text-foreground mb-3">לוח זמנים לעובד</h3>
+        {users.length === 0 ? (
+          <p className="text-sm text-muted-foreground text-center py-4">אין נתונים</p>
+        ) : (
+          <div className="space-y-2">
+            {users.map((u) => {
+              const workerDone = tasks.filter((t) => t.assignedTo === u.id && t.status === "done" && t.startedAt && t.completedAt);
+              const avgMinWorker = workerDone.length > 0
+                ? Math.round(workerDone.reduce((acc, t) => acc + (new Date(t.completedAt!).getTime() - new Date(t.startedAt!).getTime()) / 60000, 0) / workerDone.length)
+                : null;
+              const total = tasks.filter((t) => t.assignedTo === u.id).length;
+              if (total === 0 && workerDone.length === 0) return null;
+              return (
+                <div key={u.id} className="flex items-center gap-3 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <Avatar className="w-8 h-8 shrink-0">
+                    <AvatarImage src={u.profileImageUrl ?? undefined} />
+                    <AvatarFallback className="bg-primary/20 text-primary text-xs font-bold">
+                      {getInitials(u)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-semibold text-foreground truncate">{getDisplayName(u)}</div>
+                    <div className="text-xs text-muted-foreground">{workerDone.length} הושלמו · {total} סה"כ</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {avgMinWorker !== null ? (
+                      <div className="text-sm font-bold text-primary">{avgMinWorker} דק'</div>
+                    ) : (
+                      <div className="text-xs text-muted-foreground">—</div>
+                    )}
+                    <div className="text-xs text-muted-foreground">ממוצע</div>
+                  </div>
+                </div>
+              );
+            }).filter(Boolean)}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }
