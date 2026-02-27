@@ -265,30 +265,32 @@ export default function Dashboard() {
   }, {} as Record<Status, Task[]>);
 
   return (
-    <div className="p-4 lg:p-6 h-full overflow-auto" dir="rtl">
+    <div className="p-3 sm:p-4 lg:p-6 h-full overflow-auto" dir="rtl">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center">
-            <Utensils className="w-5 h-5 text-primary" />
+      <div className="flex items-center justify-between mb-4 sm:mb-6 gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0">
+            <Utensils className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
           </div>
-          <div>
-            <h1 className="text-xl font-black text-foreground">לוח המטבח</h1>
-            <p className="text-xs text-muted-foreground">סרוויס בזמן אמת</p>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-black text-foreground">לוח המטבח</h1>
+            <p className="text-xs text-muted-foreground hidden sm:block">סרוויס בזמן אמת</p>
           </div>
         </div>
-        <Button onClick={() => { setEditingTask(null); setFormOpen(true); }} data-testid="button-new-task">
-          <PlusCircle className="w-4 h-4 ml-1" /> משימה חדשה
+        <Button size="sm" className="shrink-0 h-10 px-3 sm:px-4" onClick={() => { setEditingTask(null); setFormOpen(true); }} data-testid="button-new-task">
+          <PlusCircle className="w-4 h-4" />
+          <span className="mr-1 hidden sm:inline">משימה חדשה</span>
+          <span className="mr-1 sm:hidden">חדש</span>
         </Button>
       </div>
 
       {/* Stats bar */}
-      <div className="grid grid-cols-3 gap-3 mb-6">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4 sm:mb-6">
         {columns.map((s) => {
           const cfg = STATUS_CONFIG[s];
           return (
-            <Card key={s} className="p-3 bg-card border-card-border text-center">
-              <div className={`text-2xl font-black ${cfg.color}`}>{grouped[s].length}</div>
+            <Card key={s} className="p-2.5 sm:p-3 bg-card border-card-border text-center">
+              <div className={`text-xl sm:text-2xl font-black ${cfg.color}`}>{grouped[s].length}</div>
               <div className="text-xs text-muted-foreground mt-0.5">{cfg.label}</div>
             </Card>
           );
@@ -296,7 +298,7 @@ export default function Dashboard() {
       </div>
 
       {/* KDS Board */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 lg:gap-6">
         {columns.map((status) => {
           const cfg = STATUS_CONFIG[status];
           const Icon = cfg.icon;

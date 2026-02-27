@@ -961,32 +961,34 @@ export default function Admin() {
   ];
 
   return (
-    <div className="p-4 lg:p-6 h-full overflow-auto" dir="rtl">
+    <div className="p-3 sm:p-4 lg:p-6 h-full overflow-auto" dir="rtl">
       {/* Header */}
-      <div className="flex items-center gap-3 mb-6">
-        <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center">
-          <ShieldCheck className="w-5 h-5 text-primary" />
+      <div className="flex items-center gap-3 mb-4 sm:mb-6">
+        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0">
+          <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
         </div>
         <div>
-          <h1 className="text-xl font-black text-foreground">פאנל מנהל</h1>
-          <p className="text-xs text-muted-foreground">ניהול מלא של מערכת המטבח</p>
+          <h1 className="text-lg sm:text-xl font-black text-foreground">פאנל מנהל</h1>
+          <p className="text-xs text-muted-foreground hidden sm:block">ניהול מלא של מערכת המטבח</p>
         </div>
       </div>
 
       <Tabs defaultValue="dashboard" dir="rtl">
-        <TabsList className="flex flex-wrap h-auto gap-1 bg-muted/40 p-1 rounded-xl mb-6">
-          {tabs.map((t) => (
-            <TabsTrigger
-              key={t.value}
-              value={t.value}
-              className="flex items-center gap-1.5 data-[state=active]:bg-card data-[state=active]:shadow-sm rounded-lg text-sm"
-              data-testid={`admin-tab-${t.value}`}
-            >
-              <t.icon className="w-3.5 h-3.5" />
-              {t.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <div className="overflow-x-auto -mx-3 sm:-mx-4 lg:-mx-6 px-3 sm:px-4 lg:px-6 pb-1 mb-5">
+          <TabsList className="inline-flex w-max h-auto gap-1 bg-muted/40 p-1 rounded-xl">
+            {tabs.map((t) => (
+              <TabsTrigger
+                key={t.value}
+                value={t.value}
+                className="flex items-center gap-1.5 data-[state=active]:bg-card data-[state=active]:shadow-sm rounded-lg text-sm whitespace-nowrap px-3 py-2 min-h-[40px]"
+                data-testid={`admin-tab-${t.value}`}
+              >
+                <t.icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.label}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
 
         <TabsContent value="dashboard">
           <DashboardTab tasks={tasks} users={users} />
