@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useNotifications, useMarkAllRead } from "@/hooks/use-notifications";
@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import {
   ChefHat, LayoutDashboard, MessageCircle, ShieldCheck,
-  Bell, LogOut, Circle, Flame, ClipboardList, UserCircle, Camera, Save,
+  Bell, LogOut, Circle, Flame, ClipboardList, UserCircle, Camera, Save, Download,
 } from "lucide-react";
 import type { User } from "@shared/schema";
 
@@ -166,6 +166,26 @@ export function AppSidebar() {
   const markAllRead = useMarkAllRead();
   const { data: users } = useUsers();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    window.addEventListener("appinstalled", () => { setIsInstalled(true); setInstallPrompt(null); });
+    if (window.matchMedia("(display-mode: standalone)").matches) setIsInstalled(true);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const handleInstall = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const result = await installPrompt.userChoice;
+    if (result.outcome === "accepted") { setInstallPrompt(null); setIsInstalled(true); }
+  };
 
   const unread = notifications?.filter((n) => !n.isRead).length ?? 0;
   const onlineCount = users?.filter((u) => u.id !== user?.id && u.isOnline).length ?? 0;
@@ -244,6 +264,22 @@ export function AppSidebar() {
                     </SidebarMenuItem>
                   ))}
                 </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
+
+          {/* Install App */}
+          {!isInstalled && installPrompt && (
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <button
+                  onClick={handleInstall}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-md bg-primary/10 border border-primary/30 hover:bg-primary/20 transition-colors text-primary text-sm font-semibold"
+                  data-testid="button-install-app"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>התקן אפליקציה</span>
+                </button>
               </SidebarGroupContent>
             </SidebarGroup>
           )}
