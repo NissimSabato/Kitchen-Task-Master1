@@ -1,11 +1,16 @@
 import type { Express } from "express";
 import type { Server } from "http";
 import { WebSocketServer, WebSocket } from "ws";
+import { createHash } from "crypto";
 import { storage } from "./storage";
 import { isAuthenticated } from "./replit_integrations/auth/replitAuth";
 import { registerAuthRoutes } from "./replit_integrations/auth/routes";
 import { z } from "zod";
-import { insertTaskSchema, insertMessageSchema, insertTaskTemplateSchema, insertOrderSchema, insertOrderItemSchema } from "@shared/schema";
+import {
+  insertTaskSchema, insertMessageSchema, insertTaskTemplateSchema,
+  insertOrderSchema, insertOrderItemSchema,
+  insertAnnouncementSchema, insertAccessCodeSchema,
+} from "@shared/schema";
 
 // Track connected WebSocket clients: userId → ws
 const clients = new Map<string, WebSocket>();
@@ -24,6 +29,10 @@ function sendTo(userId: string, data: object) {
 
 function isAdmin(user: any) {
   return user?.role === "admin";
+}
+
+function hashPin(pin: string) {
+  return createHash("sha256").update(pin).digest("hex");
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
@@ -56,6 +65,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
     });
   });
+
+  // ===== Announcement Scheduler =====
+  setInterval(async () => {
+    try {
+      const pending = await storage.getPendingAnnouncements();
+      for (const ann of pending) {
+        broadcast({ type: "announcement", title: ann.title, body: ann.body });
+        const allUsers = await storage.getAllUsers();
+        for (const u of allUsers) {
+          const notif = await storage.createNotification({
+            userId: u.id,
+            type: "task",
+            title: `📢 ${ann.title}`,
+            body: ann.body,
+            isRead: false,
+            refId: null,
+          });
+          sendTo(u.id, { type: "notification", notification: notif });
+        }
+        await storage.markAnnouncementSent(ann.id);
+      }
+    } catch (_) {}
+  }, 30 * 1000); // check every 30 seconds
 
   // ===== Auth Routes =====
   registerAuthRoutes(app);
@@ -95,6 +127,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
     broadcast({ type: "user_deleted", userId: req.params.id });
     res.status(204).send();
+  });
+
+  // ===== Profile =====
+  app.put("/api/profile", isAuthenticated, async (req: any, res) => {
+    const userId = req.user.claims.sub;
+    const { firstName, lastName, profileImageUrl } = req.body;
+    const updated = await storage.updateUser(userId, { firstName, lastName, profileImageUrl });
+    broadcast({ type: "user_updated", user: updated });
+    res.json(updated);
   });
 
   // ===== Tasks =====
@@ -199,7 +240,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // ===== Orders =====
   app.get("/api/orders", isAuthenticated, async (_req, res) => {
     const allOrders = await storage.getOrders();
-    // Attach items to each order
     const withItems = await Promise.all(
       allOrders.map(async (order) => ({
         ...order,
@@ -214,7 +254,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { items, ...orderData } = req.body;
       const input = insertOrderSchema.parse({ ...orderData, createdBy: req.user.claims.sub });
       const order = await storage.createOrder(input);
-      // Add items
       const savedItems = [];
       if (Array.isArray(items)) {
         for (const item of items) {
@@ -259,7 +298,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.status(204).send();
   });
 
-  // Send order to kitchen — create tasks from order items
   app.post("/api/orders/:id/send-to-kitchen", isAuthenticated, async (req: any, res) => {
     const orderId = Number(req.params.id);
     const order = await storage.getOrder(orderId);
@@ -340,6 +378,101 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.put("/api/notifications/read", isAuthenticated, async (req: any, res) => {
     await storage.markAllNotificationsRead(req.user.claims.sub);
     res.json({ success: true });
+  });
+
+  // ===== Scheduled Announcements =====
+  app.get("/api/announcements", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const list = await storage.getAnnouncements();
+    res.json(list);
+  });
+
+  app.post("/api/announcements", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    try {
+      const input = insertAnnouncementSchema.parse({ ...req.body, createdBy: req.user.claims.sub });
+      const ann = await storage.createAnnouncement(input);
+      await storage.createLog({ action: "create_announcement", userId: req.user.claims.sub, details: `הודעה מתוזמנת: "${ann.title}"` });
+      res.status(201).json(ann);
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      throw err;
+    }
+  });
+
+  app.delete("/api/announcements/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteAnnouncement(Number(req.params.id));
+    res.status(204).send();
+  });
+
+  // ===== Access Codes =====
+  app.get("/api/access-codes", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const codes = await storage.getAccessCodes();
+    res.json(codes);
+  });
+
+  app.post("/api/access-codes", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    try {
+      const input = insertAccessCodeSchema.parse({ ...req.body, createdBy: req.user.claims.sub });
+      const code = await storage.createAccessCode(input);
+      res.status(201).json(code);
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      throw err;
+    }
+  });
+
+  app.delete("/api/access-codes/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteAccessCode(Number(req.params.id));
+    res.status(204).send();
+  });
+
+  // Worker uses access code to get worker role
+  app.post("/api/access-codes/use", isAuthenticated, async (req: any, res) => {
+    const userId = req.user.claims.sub;
+    const { code } = req.body;
+    if (!code) return res.status(400).json({ message: "נדרש קוד" });
+    const found = await storage.useAccessCode(code, userId);
+    if (!found) return res.status(400).json({ message: "קוד לא תקין, פג תוקף, או כבר שומש" });
+    await storage.updateUser(userId, { role: "worker" });
+    const user = await storage.getUser(userId);
+    broadcast({ type: "user_updated", user });
+    res.json({ success: true, message: "גישה אושרה!" });
+  });
+
+  // ===== Admin PIN =====
+  app.post("/api/admin/pin", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const { pin } = req.body;
+    if (!pin || pin.length < 4) return res.status(400).json({ message: "קוד PIN חייב להיות לפחות 4 ספרות" });
+    await storage.setSetting("admin_pin_hash", hashPin(pin));
+    res.json({ success: true });
+  });
+
+  app.post("/api/admin/pin/verify", isAuthenticated, async (req: any, res) => {
+    const { pin } = req.body;
+    const stored = await storage.getSetting("admin_pin_hash");
+    if (!stored) return res.json({ valid: true }); // no PIN set yet, always valid
+    const valid = hashPin(pin ?? "") === stored;
+    res.json({ valid });
+  });
+
+  app.get("/api/admin/pin/status", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const stored = await storage.getSetting("admin_pin_hash");
+    res.json({ hasPin: !!stored });
   });
 
   // ===== Admin Routes =====

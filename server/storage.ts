@@ -1,13 +1,17 @@
 import { db } from "./db";
 import {
   tasks, users, messages, notifications, activityLogs, taskTemplates, orders, orderItems,
+  scheduledAnnouncements, accessCodes, adminSettings,
   type Task, type InsertTask, type User, type UpsertUser,
   type Message, type InsertMessage, type Notification, type InsertNotification,
   type ActivityLog, type InsertActivityLog,
   type TaskTemplate, type InsertTaskTemplate,
   type Order, type InsertOrder, type OrderItem, type InsertOrderItem,
+  type ScheduledAnnouncement, type InsertAnnouncement,
+  type AccessCode, type InsertAccessCode,
+  type AdminSetting,
 } from "@shared/schema";
-import { eq, and, or, desc, gte, lte } from "drizzle-orm";
+import { eq, and, or, desc, lte, isNull } from "drizzle-orm";
 
 export interface IStorage {
   // Users
@@ -56,6 +60,23 @@ export interface IStorage {
   // Activity Log
   createLog(log: InsertActivityLog): Promise<ActivityLog>;
   getLogs(limit?: number): Promise<ActivityLog[]>;
+
+  // Scheduled Announcements
+  getAnnouncements(): Promise<ScheduledAnnouncement[]>;
+  createAnnouncement(a: InsertAnnouncement): Promise<ScheduledAnnouncement>;
+  deleteAnnouncement(id: number): Promise<void>;
+  getPendingAnnouncements(): Promise<ScheduledAnnouncement[]>;
+  markAnnouncementSent(id: number): Promise<void>;
+
+  // Access Codes
+  getAccessCodes(): Promise<AccessCode[]>;
+  createAccessCode(c: InsertAccessCode): Promise<AccessCode>;
+  deleteAccessCode(id: number): Promise<void>;
+  useAccessCode(code: string, userId: string): Promise<AccessCode | null>;
+
+  // Admin Settings
+  getSetting(key: string): Promise<string | null>;
+  setSetting(key: string, value: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -231,6 +252,70 @@ export class DatabaseStorage implements IStorage {
 
   async getLogs(limit = 100): Promise<ActivityLog[]> {
     return await db.select().from(activityLogs).orderBy(desc(activityLogs.createdAt)).limit(limit);
+  }
+
+  // ===== Scheduled Announcements =====
+  async getAnnouncements(): Promise<ScheduledAnnouncement[]> {
+    return await db.select().from(scheduledAnnouncements).orderBy(desc(scheduledAnnouncements.createdAt));
+  }
+
+  async createAnnouncement(a: InsertAnnouncement): Promise<ScheduledAnnouncement> {
+    const [ann] = await db.insert(scheduledAnnouncements).values(a).returning();
+    return ann;
+  }
+
+  async deleteAnnouncement(id: number): Promise<void> {
+    await db.delete(scheduledAnnouncements).where(eq(scheduledAnnouncements.id, id));
+  }
+
+  async getPendingAnnouncements(): Promise<ScheduledAnnouncement[]> {
+    const now = new Date();
+    return await db.select().from(scheduledAnnouncements).where(
+      and(
+        isNull(scheduledAnnouncements.sentAt),
+        lte(scheduledAnnouncements.scheduledAt, now)
+      )
+    );
+  }
+
+  async markAnnouncementSent(id: number): Promise<void> {
+    await db.update(scheduledAnnouncements).set({ sentAt: new Date() }).where(eq(scheduledAnnouncements.id, id));
+  }
+
+  // ===== Access Codes =====
+  async getAccessCodes(): Promise<AccessCode[]> {
+    return await db.select().from(accessCodes).orderBy(desc(accessCodes.createdAt));
+  }
+
+  async createAccessCode(c: InsertAccessCode): Promise<AccessCode> {
+    const [code] = await db.insert(accessCodes).values(c).returning();
+    return code;
+  }
+
+  async deleteAccessCode(id: number): Promise<void> {
+    await db.delete(accessCodes).where(eq(accessCodes.id, id));
+  }
+
+  async useAccessCode(code: string, userId: string): Promise<AccessCode | null> {
+    const [found] = await db.select().from(accessCodes).where(eq(accessCodes.code, code));
+    if (!found) return null;
+    if (found.usedAt) return null; // already used
+    if (found.expiresAt && new Date() > found.expiresAt) return null; // expired
+    await db.update(accessCodes).set({ usedAt: new Date(), usedBy: userId }).where(eq(accessCodes.id, found.id));
+    return found;
+  }
+
+  // ===== Admin Settings =====
+  async getSetting(key: string): Promise<string | null> {
+    const [s] = await db.select().from(adminSettings).where(eq(adminSettings.key, key));
+    return s?.value ?? null;
+  }
+
+  async setSetting(key: string, value: string): Promise<void> {
+    await db.insert(adminSettings).values({ key, value }).onConflictDoUpdate({
+      target: adminSettings.key,
+      set: { value, updatedAt: new Date() },
+    });
   }
 }
 

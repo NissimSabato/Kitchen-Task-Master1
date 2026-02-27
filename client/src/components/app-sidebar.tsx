@@ -1,11 +1,18 @@
+import { useState, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useNotifications, useMarkAllRead } from "@/hooks/use-notifications";
 import { useUsers } from "@/hooks/use-users";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
   SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
@@ -13,7 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import {
   ChefHat, LayoutDashboard, MessageCircle, ShieldCheck,
-  Bell, LogOut, Circle, Flame, ClipboardList,
+  Bell, LogOut, Circle, Flame, ClipboardList, UserCircle, Camera, Save,
 } from "lucide-react";
 import type { User } from "@shared/schema";
 
@@ -36,84 +43,178 @@ const adminItems = [
   { href: "/admin", label: "פאנל מנהל", icon: ShieldCheck },
 ];
 
+function ProfileModal({ open, onClose, user }: { open: boolean; onClose: () => void; user: User }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [firstName, setFirstName] = useState(user.firstName ?? "");
+  const [lastName, setLastName] = useState(user.lastName ?? "");
+  const [preview, setPreview] = useState<string | null>(user.profileImageUrl ?? null);
+  const [imageData, setImageData] = useState<string | null>(null);
+
+  const saveMutation = useMutation({
+    mutationFn: () => apiRequest("PUT", "/api/profile", {
+      firstName: firstName.trim() || null,
+      lastName: lastName.trim() || null,
+      profileImageUrl: imageData ?? preview,
+    }),
+    onSuccess: async (res) => {
+      const updated = await res.json();
+      qc.setQueryData(["/api/auth/user"], updated);
+      qc.invalidateQueries({ queryKey: ["/api/users"] });
+      toast({ title: "פרופיל עודכן בהצלחה!" });
+      onClose();
+    },
+    onError: () => toast({ title: "שגיאה בשמירת פרופיל", variant: "destructive" }),
+  });
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast({ title: "הקובץ גדול מדי (מקסימום 2MB)", variant: "destructive" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const result = ev.target?.result as string;
+      setPreview(result);
+      setImageData(result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="bg-card border-card-border text-foreground max-w-sm" dir="rtl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <UserCircle className="w-5 h-5 text-primary" /> עריכת פרופיל
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          {/* Photo */}
+          <div className="flex flex-col items-center gap-2">
+            <div className="relative">
+              <Avatar className="w-20 h-20">
+                <AvatarImage src={preview ?? undefined} />
+                <AvatarFallback className="bg-primary/20 text-primary text-2xl font-bold">
+                  {getInitials(user)}
+                </AvatarFallback>
+              </Avatar>
+              <button
+                onClick={() => fileRef.current?.click()}
+                className="absolute bottom-0 left-0 w-6 h-6 rounded-full bg-primary flex items-center justify-center border-2 border-card"
+                data-testid="button-upload-photo"
+              >
+                <Camera className="w-3 h-3 text-primary-foreground" />
+              </button>
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+            <p className="text-xs text-muted-foreground">לחץ על המצלמה להחלפת תמונה (מקסימום 2MB)</p>
+          </div>
+
+          {/* Name fields */}
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">שם פרטי</Label>
+            <Input
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              placeholder="שם פרטי"
+              className="bg-background border-input"
+              data-testid="input-profile-firstname"
+            />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">שם משפחה</Label>
+            <Input
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              placeholder="שם משפחה"
+              className="bg-background border-input"
+              data-testid="input-profile-lastname"
+            />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">אימייל</Label>
+            <Input value={user.email ?? ""} disabled className="bg-muted/30 border-input opacity-60" />
+          </div>
+
+          <Button
+            className="w-full bg-primary text-primary-foreground"
+            disabled={saveMutation.isPending}
+            onClick={() => saveMutation.mutate()}
+            data-testid="button-save-profile"
+          >
+            <Save className="w-4 h-4 ml-1" />
+            {saveMutation.isPending ? "שומר..." : "שמור שינויים"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function AppSidebar() {
   const { user, logout } = useAuth();
   const [location] = useLocation();
   const { data: notifications } = useNotifications();
   const markAllRead = useMarkAllRead();
   const { data: users } = useUsers();
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const unread = notifications?.filter((n) => !n.isRead).length ?? 0;
   const onlineCount = users?.filter((u) => u.id !== user?.id && u.isOnline).length ?? 0;
 
   return (
-    <Sidebar>
-      {/* Header */}
-      <SidebarHeader className="p-4 border-b border-sidebar-border">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center">
-            <ChefHat className="w-6 h-6 text-primary" />
-          </div>
-          <div>
-            <div className="font-black text-sidebar-foreground text-base leading-tight">מטבח PRO</div>
-            <div className="text-xs text-sidebar-foreground/50 flex items-center gap-1">
-              <Flame className="w-3 h-3 text-primary" /> סרוויס פעיל
+    <>
+      <Sidebar>
+        {/* Header */}
+        <SidebarHeader className="p-4 border-b border-sidebar-border">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center">
+              <ChefHat className="w-6 h-6 text-primary" />
+            </div>
+            <div>
+              <div className="font-black text-sidebar-foreground text-base leading-tight">מטבח PRO</div>
+              <div className="text-xs text-sidebar-foreground/50 flex items-center gap-1">
+                <Flame className="w-3 h-3 text-primary" /> סרוויס פעיל
+              </div>
             </div>
           </div>
-        </div>
-      </SidebarHeader>
+        </SidebarHeader>
 
-      <SidebarContent>
-        {/* Online badge */}
-        {onlineCount > 0 && (
-          <div className="px-4 pt-3">
-            <div className="flex items-center gap-2 text-xs text-emerald-400">
-              <Circle className="w-2 h-2 fill-emerald-500 text-emerald-500" />
-              {onlineCount} עובדים מחוברים
+        <SidebarContent>
+          {/* Online badge */}
+          {onlineCount > 0 && (
+            <div className="px-4 pt-3">
+              <div className="flex items-center gap-2 text-xs text-emerald-400">
+                <Circle className="w-2 h-2 fill-emerald-500 text-emerald-500" />
+                {onlineCount} עובדים מחוברים
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Main nav */}
-        <SidebarGroup>
-          <SidebarGroupLabel>ניווט ראשי</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {navItems.map((item) => (
-                <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={location === item.href}
-                    data-testid={`nav-${item.label}`}
-                  >
-                    <Link href={item.href} className="flex items-center gap-2">
-                      <item.icon className="w-4 h-4" />
-                      <span>{item.label}</span>
-                      {item.label === "צ'אט" && unread > 0 && (
-                        <Badge className="ml-auto bg-primary text-primary-foreground text-xs px-1.5 py-0">
-                          {unread}
-                        </Badge>
-                      )}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        {/* Admin nav */}
-        {(user as any)?.role === "admin" && (
+          {/* Main nav */}
           <SidebarGroup>
-            <SidebarGroupLabel>ניהול</SidebarGroupLabel>
+            <SidebarGroupLabel>ניווט ראשי</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                {adminItems.map((item) => (
+                {navItems.map((item) => (
                   <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton asChild isActive={location === item.href}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={location === item.href}
+                      data-testid={`nav-${item.label}`}
+                    >
                       <Link href={item.href} className="flex items-center gap-2">
                         <item.icon className="w-4 h-4" />
                         <span>{item.label}</span>
+                        {item.label === "צ'אט" && unread > 0 && (
+                          <Badge className="ml-auto bg-primary text-primary-foreground text-xs px-1.5 py-0">
+                            {unread}
+                          </Badge>
+                        )}
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -121,84 +222,122 @@ export function AppSidebar() {
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
-        )}
 
-        {/* Notifications */}
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <Popover>
-              <PopoverTrigger asChild>
-                <button
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover-elevate text-sidebar-foreground/80 text-sm font-medium relative"
-                  onClick={() => { if (unread > 0) markAllRead.mutate(); }}
-                  data-testid="button-notifications"
+          {/* Admin nav */}
+          {(user as any)?.role === "admin" && (
+            <SidebarGroup>
+              <SidebarGroupLabel>ניהול</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {adminItems.map((item) => (
+                    <SidebarMenuItem key={item.href}>
+                      <SidebarMenuButton asChild isActive={location === item.href}>
+                        <Link href={item.href} className="flex items-center gap-2">
+                          <item.icon className="w-4 h-4" />
+                          <span>{item.label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
+
+          {/* Notifications */}
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover-elevate text-sidebar-foreground/80 text-sm font-medium relative"
+                    onClick={() => { if (unread > 0) markAllRead.mutate(); }}
+                    data-testid="button-notifications"
+                  >
+                    <Bell className="w-4 h-4" />
+                    <span>התראות</span>
+                    {unread > 0 && (
+                      <Badge className="ml-auto bg-destructive text-destructive-foreground text-xs px-1.5 py-0">
+                        {unread}
+                      </Badge>
+                    )}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent
+                  className="w-80 bg-popover border-popover-border p-0 max-h-80 overflow-y-auto"
+                  side="left"
+                  align="start"
                 >
-                  <Bell className="w-4 h-4" />
-                  <span>התראות</span>
-                  {unread > 0 && (
-                    <Badge className="ml-auto bg-destructive text-destructive-foreground text-xs px-1.5 py-0">
-                      {unread}
-                    </Badge>
+                  <div className="p-3 border-b border-border font-bold text-sm text-foreground">
+                    התראות {unread > 0 && `(${unread} חדשות)`}
+                  </div>
+                  {notifications?.length === 0 ? (
+                    <div className="p-6 text-center text-muted-foreground text-sm">אין התראות</div>
+                  ) : (
+                    notifications?.map((n) => (
+                      <div
+                        key={n.id}
+                        className={`p-3 border-b border-border/50 text-sm ${!n.isRead ? "bg-primary/5" : ""}`}
+                      >
+                        <div className="font-semibold text-foreground">{n.title}</div>
+                        {n.body && <div className="text-muted-foreground text-xs mt-0.5 line-clamp-2">{n.body}</div>}
+                      </div>
+                    ))
                   )}
-                </button>
-              </PopoverTrigger>
-              <PopoverContent
-                className="w-80 bg-popover border-popover-border p-0 max-h-80 overflow-y-auto"
-                side="left"
-                align="start"
-              >
-                <div className="p-3 border-b border-border font-bold text-sm text-foreground">
-                  התראות {unread > 0 && `(${unread} חדשות)`}
-                </div>
-                {notifications?.length === 0 ? (
-                  <div className="p-6 text-center text-muted-foreground text-sm">אין התראות</div>
-                ) : (
-                  notifications?.map((n) => (
-                    <div
-                      key={n.id}
-                      className={`p-3 border-b border-border/50 text-sm ${!n.isRead ? "bg-primary/5" : ""}`}
-                    >
-                      <div className="font-semibold text-foreground">{n.title}</div>
-                      {n.body && <div className="text-muted-foreground text-xs mt-0.5 line-clamp-2">{n.body}</div>}
-                    </div>
-                  ))
-                )}
-              </PopoverContent>
-            </Popover>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
+                </PopoverContent>
+              </Popover>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
 
-      {/* Footer - User */}
-      <SidebarFooter className="p-3 border-t border-sidebar-border">
-        {user && (
-          <div className="flex items-center gap-3">
-            <Avatar className="w-9 h-9 shrink-0">
-              <AvatarImage src={(user as any).profileImageUrl ?? undefined} />
-              <AvatarFallback className="bg-primary/20 text-primary text-sm font-bold">
-                {getInitials(user as any)}
-              </AvatarFallback>
-            </Avatar>
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold text-sidebar-foreground truncate">
-                {getDisplayName(user as any)}
+        {/* Footer - User */}
+        <SidebarFooter className="p-3 border-t border-sidebar-border">
+          {user && (
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setProfileOpen(true)}
+                className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-primary"
+                title="עריכת פרופיל"
+                data-testid="button-edit-profile"
+              >
+                <Avatar className="w-9 h-9 hover:opacity-80 transition-opacity">
+                  <AvatarImage src={(user as any).profileImageUrl ?? undefined} />
+                  <AvatarFallback className="bg-primary/20 text-primary text-sm font-bold">
+                    {getInitials(user as any)}
+                  </AvatarFallback>
+                </Avatar>
+              </button>
+              <div className="flex-1 min-w-0">
+                <button
+                  onClick={() => setProfileOpen(true)}
+                  className="text-right w-full"
+                  data-testid="button-profile-name"
+                >
+                  <div className="text-sm font-semibold text-sidebar-foreground truncate hover:text-primary transition-colors">
+                    {getDisplayName(user as any)}
+                  </div>
+                  <div className="text-xs text-sidebar-foreground/50">
+                    {(user as any).role === "admin" ? "מנהל" : "עובד"} · עריכת פרופיל
+                  </div>
+                </button>
               </div>
-              <div className="text-xs text-sidebar-foreground/50">
-                {(user as any).role === "admin" ? "מנהל" : "עובד"}
-              </div>
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={() => logout()}
+                className="shrink-0 text-sidebar-foreground/60"
+                data-testid="button-logout"
+              >
+                <LogOut className="w-4 h-4" />
+              </Button>
             </div>
-            <Button
-              size="icon"
-              variant="ghost"
-              onClick={() => logout()}
-              className="shrink-0 text-sidebar-foreground/60"
-              data-testid="button-logout"
-            >
-              <LogOut className="w-4 h-4" />
-            </Button>
-          </div>
-        )}
-      </SidebarFooter>
-    </Sidebar>
+          )}
+        </SidebarFooter>
+      </Sidebar>
+
+      {user && profileOpen && (
+        <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} user={user as any} />
+      )}
+    </>
   );
 }

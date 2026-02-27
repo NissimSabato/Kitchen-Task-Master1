@@ -20,7 +20,7 @@ export const users = pgTable("users", {
   email: varchar("email").unique(),
   firstName: varchar("first_name"),
   lastName: varchar("last_name"),
-  profileImageUrl: varchar("profile_image_url"),
+  profileImageUrl: text("profile_image_url"),
   role: varchar("role").notNull().default("worker"), // 'admin' | 'worker'
   isOnline: boolean("is_online").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
@@ -150,3 +150,46 @@ export const activityLogs = pgTable("activity_logs", {
 export const insertActivityLogSchema = createInsertSchema(activityLogs).omit({ id: true, createdAt: true });
 export type ActivityLog = typeof activityLogs.$inferSelect;
 export type InsertActivityLog = z.infer<typeof insertActivityLogSchema>;
+
+// ========= SCHEDULED ANNOUNCEMENTS =========
+
+export const scheduledAnnouncements = pgTable("scheduled_announcements", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  scheduledAt: timestamp("scheduled_at").notNull(),
+  sentAt: timestamp("sent_at"),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertAnnouncementSchema = createInsertSchema(scheduledAnnouncements).omit({ id: true, createdAt: true, sentAt: true });
+export type ScheduledAnnouncement = typeof scheduledAnnouncements.$inferSelect;
+export type InsertAnnouncement = z.infer<typeof insertAnnouncementSchema>;
+
+// ========= ACCESS CODES =========
+
+export const accessCodes = pgTable("access_codes", {
+  id: serial("id").primaryKey(),
+  code: varchar("code", { length: 20 }).notNull().unique(),
+  label: text("label"), // optional label for the code
+  expiresAt: timestamp("expires_at"),
+  usedAt: timestamp("used_at"),
+  usedBy: varchar("used_by").references(() => users.id),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertAccessCodeSchema = createInsertSchema(accessCodes).omit({ id: true, createdAt: true, usedAt: true, usedBy: true });
+export type AccessCode = typeof accessCodes.$inferSelect;
+export type InsertAccessCode = z.infer<typeof insertAccessCodeSchema>;
+
+// ========= ADMIN SETTINGS =========
+
+export const adminSettings = pgTable("admin_settings", {
+  key: varchar("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export type AdminSetting = typeof adminSettings.$inferSelect;

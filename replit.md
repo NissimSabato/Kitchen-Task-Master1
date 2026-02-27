@@ -7,7 +7,10 @@ This is a full-stack Hebrew-language Kitchen Display System (KDS) web applicatio
 **Core Features:**
 - **KDS Dashboard** – Kitchen tasks displayed as cards with status columns (new → in_progress → done), priority levels (including a "crazy" mode with animations), categories (prep/cook/clean/other), and elapsed timers
 - **Internal Chat** – Direct messaging between team members with real-time updates
-- **Full Admin Panel** – 7-tab management panel (dashboard, workers, tasks, chat, stats, activity log, settings); charts via Recharts, broadcast messages, task assignment
+- **Full Admin Panel** – 9-tab management panel (dashboard, workers, tasks, chat, announcements, access, stats, activity log, settings); charts via Recharts, broadcast messages, task assignment
+- **Scheduled Announcements** – Admin can schedule broadcast messages with datetime picker; sent automatically every 30s via WebSocket
+- **Access Codes** – Admin generates one-time worker access codes with optional expiry + labels; admin PIN setup with SHA256 hashing
+- **Profile Editing** – All users can edit their name and upload a profile photo (base64, max 2MB) via sidebar profile modal
 - **Notifications** – In-app notification system for messages and task events
 - **Activity Log** – Persistent audit log of all admin actions (create/delete tasks, change roles, broadcasts)
 

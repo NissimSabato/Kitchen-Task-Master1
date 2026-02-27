@@ -35,6 +35,7 @@ import {
   CheckCircle2, Flame, Clock, Zap, PlusCircle, Edit2, Send,
   Megaphone, MessageCircle, BarChart2, ScrollText, Settings2,
   LayoutDashboard, ChefHat, AlertTriangle, Activity, FileText, Trophy,
+  Bell, Key, Copy, RefreshCw, Lock,
 } from "lucide-react";
 import type { User, Task, ActivityLog } from "@shared/schema";
 import { useForm } from "react-hook-form";
@@ -1004,7 +1005,312 @@ function LogsTab({ users }: { users: User[] }) {
   );
 }
 
-// ─── Settings Tab ──────────────────────────────────────────────────────────
+// ─── Announcements Tab ─────────────────────────────────────────────────────
+
+function AnnouncementsTab() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [scheduledAt, setScheduledAt] = useState("");
+
+  const { data: announcements = [], isLoading } = useQuery<any[]>({ queryKey: ["/api/announcements"] });
+
+  const createMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/announcements", { title, body, scheduledAt: new Date(scheduledAt).toISOString() }),
+    onSuccess: () => {
+      toast({ title: "הודעה תוזמנה בהצלחה!" });
+      setTitle(""); setBody(""); setScheduledAt("");
+      qc.invalidateQueries({ queryKey: ["/api/announcements"] });
+    },
+    onError: () => toast({ title: "שגיאה", variant: "destructive" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/announcements/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/announcements"] }),
+  });
+
+  const isValid = title.trim() && body.trim() && scheduledAt && new Date(scheduledAt) > new Date();
+
+  return (
+    <div className="space-y-5">
+      <Card className="p-4 bg-card border-card-border">
+        <h3 className="font-bold text-sm text-foreground mb-3 flex items-center gap-2">
+          <Bell className="w-4 h-4 text-primary" /> יצירת הודעה מתוזמנת
+        </h3>
+        <div className="space-y-3">
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">כותרת</Label>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="כותרת ההודעה..." className="bg-background border-input" data-testid="input-ann-title" />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">תוכן</Label>
+            <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="תוכן ההודעה..." rows={3} className="bg-background border-input resize-none" data-testid="input-ann-body" />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">זמן שליחה</Label>
+            <Input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} className="bg-background border-input" data-testid="input-ann-time" />
+          </div>
+          <Button
+            className="w-full bg-primary text-primary-foreground"
+            disabled={!isValid || createMutation.isPending}
+            onClick={() => createMutation.mutate()}
+            data-testid="button-create-announcement"
+          >
+            <Bell className="w-4 h-4 ml-1" />
+            {createMutation.isPending ? "שומר..." : "תזמן הודעה"}
+          </Button>
+        </div>
+      </Card>
+
+      <div className="space-y-2">
+        <h3 className="font-bold text-sm text-foreground">הודעות מתוזמנות</h3>
+        {isLoading ? (
+          <Skeleton className="h-24 w-full" />
+        ) : announcements.length === 0 ? (
+          <p className="text-sm text-muted-foreground text-center py-8">אין הודעות מתוזמנות</p>
+        ) : (
+          announcements.map((ann) => (
+            <Card key={ann.id} className={`p-3 border flex items-start gap-3 ${ann.sentAt ? "border-emerald-800/30 bg-emerald-950/20" : "bg-card border-card-border"}`}>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="font-semibold text-sm text-foreground truncate">{ann.title}</span>
+                  {ann.sentAt ? (
+                    <Badge className="bg-emerald-900/40 text-emerald-400 border-emerald-700/40 text-xs shrink-0">נשלח</Badge>
+                  ) : (
+                    <Badge className="bg-yellow-900/40 text-yellow-400 border-yellow-700/40 text-xs shrink-0">ממתין</Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground truncate">{ann.body}</p>
+                <p className="text-xs text-primary/70 mt-1">
+                  {ann.sentAt ? `נשלח: ${formatDate(ann.sentAt)}` : `מתוזמן: ${formatDate(ann.scheduledAt)}`}
+                </p>
+              </div>
+              {!ann.sentAt && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button size="sm" variant="ghost" className="text-destructive h-8 w-8 p-0 shrink-0">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent className="bg-card border-card-border" dir="rtl">
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>מחיקת הודעה</AlertDialogTitle>
+                      <AlertDialogDescription>האם למחוק את ההודעה המתוזמנת?</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>ביטול</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => deleteMutation.mutate(ann.id)} className="bg-destructive">מחק</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+            </Card>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Access Tab ────────────────────────────────────────────────────────────
+
+function AccessTab() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [newCode, setNewCode] = useState("");
+  const [label, setLabel] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [pin, setPin] = useState("");
+  const [pinConfirm, setPinConfirm] = useState("");
+  const [pinSaved, setPinSaved] = useState(false);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+
+  const { data: codes = [], isLoading } = useQuery<any[]>({ queryKey: ["/api/access-codes"] });
+  const { data: pinStatus } = useQuery<{ hasPin: boolean }>({ queryKey: ["/api/admin/pin/status"] });
+
+  const genCode = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    return Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+  };
+
+  const createMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/access-codes", {
+      code: newCode,
+      label: label || null,
+      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+    }),
+    onSuccess: () => {
+      toast({ title: "קוד גישה נוצר!" });
+      setNewCode(""); setLabel(""); setExpiresAt("");
+      qc.invalidateQueries({ queryKey: ["/api/access-codes"] });
+    },
+    onError: () => toast({ title: "שגיאה — ייתכן שהקוד כבר קיים", variant: "destructive" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/access-codes/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/access-codes"] }),
+  });
+
+  const setPinMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/admin/pin", { pin }),
+    onSuccess: () => {
+      toast({ title: "קוד PIN נשמר בהצלחה!" });
+      setPin(""); setPinConfirm(""); setPinSaved(true);
+      qc.invalidateQueries({ queryKey: ["/api/admin/pin/status"] });
+    },
+    onError: () => toast({ title: "שגיאה בשמירת PIN", variant: "destructive" }),
+  });
+
+  const copyCode = (code: string, id: number) => {
+    navigator.clipboard.writeText(code);
+    setCopiedId(id);
+    toast({ title: "קוד הועתק!" });
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Admin PIN */}
+      <Card className="p-4 bg-card border-card-border">
+        <h3 className="font-bold text-sm text-foreground mb-3 flex items-center gap-2">
+          <Lock className="w-4 h-4 text-primary" />
+          קוד PIN של מנהל
+          {pinStatus?.hasPin && <Badge className="bg-emerald-900/30 text-emerald-400 border-emerald-700/40 text-xs">פעיל</Badge>}
+        </h3>
+        <p className="text-xs text-muted-foreground mb-3">קוד PIN נוסף להגנה על פעולות מנהל רגישות</p>
+        <div className="space-y-2">
+          <Input
+            type="password"
+            value={pin}
+            onChange={(e) => setPin(e.target.value)}
+            placeholder="קוד PIN חדש (מינימום 4 ספרות)"
+            className="bg-background border-input"
+            data-testid="input-admin-pin"
+          />
+          <Input
+            type="password"
+            value={pinConfirm}
+            onChange={(e) => setPinConfirm(e.target.value)}
+            placeholder="אימות PIN"
+            className="bg-background border-input"
+            data-testid="input-admin-pin-confirm"
+          />
+          <Button
+            className="w-full bg-primary text-primary-foreground"
+            disabled={pin.length < 4 || pin !== pinConfirm || setPinMutation.isPending}
+            onClick={() => setPinMutation.mutate()}
+            data-testid="button-save-pin"
+          >
+            <Key className="w-4 h-4 ml-1" />
+            {setPinMutation.isPending ? "שומר..." : (pinStatus?.hasPin ? "עדכן PIN" : "הגדר PIN")}
+          </Button>
+        </div>
+      </Card>
+
+      {/* Access Codes */}
+      <Card className="p-4 bg-card border-card-border">
+        <h3 className="font-bold text-sm text-foreground mb-3 flex items-center gap-2">
+          <Key className="w-4 h-4 text-primary" /> קודי גישה זמניים לעובדים
+        </h3>
+        <p className="text-xs text-muted-foreground mb-3">צור קוד גישה לעובד חדש. הוא יכנס עם Replit ואז יזין את הקוד כדי לקבל גישת עובד.</p>
+        <div className="space-y-2 mb-3">
+          <div className="flex gap-2">
+            <Input
+              value={newCode}
+              onChange={(e) => setNewCode(e.target.value.toUpperCase())}
+              placeholder="קוד גישה..."
+              className="bg-background border-input font-mono"
+              maxLength={20}
+              data-testid="input-access-code"
+            />
+            <Button variant="outline" size="sm" onClick={() => setNewCode(genCode())} title="יצור אוטומטית" className="shrink-0 border-border">
+              <RefreshCw className="w-4 h-4" />
+            </Button>
+          </div>
+          <Input
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder='תיאור (לדוג׳ "אחמד — משמרת ערב")'
+            className="bg-background border-input"
+            data-testid="input-code-label"
+          />
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">תאריך פקיעה (אופציונלי)</Label>
+            <Input type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} className="bg-background border-input" />
+          </div>
+          <Button
+            className="w-full bg-primary text-primary-foreground"
+            disabled={!newCode.trim() || createMutation.isPending}
+            onClick={() => createMutation.mutate()}
+            data-testid="button-create-code"
+          >
+            <PlusCircle className="w-4 h-4 ml-1" />
+            {createMutation.isPending ? "יוצר..." : "צור קוד"}
+          </Button>
+        </div>
+      </Card>
+
+      {/* Codes List */}
+      <div className="space-y-2">
+        <h3 className="font-bold text-sm text-foreground">קודים קיימים</h3>
+        {isLoading ? (
+          <Skeleton className="h-20 w-full" />
+        ) : codes.length === 0 ? (
+          <p className="text-sm text-muted-foreground text-center py-6">אין קודי גישה</p>
+        ) : (
+          codes.map((c) => (
+            <Card key={c.id} className={`p-3 border flex items-center gap-3 ${c.usedAt ? "border-border/30 opacity-60" : "bg-card border-card-border"}`}>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono font-bold text-primary text-sm">{c.code}</span>
+                  {c.usedAt ? (
+                    <Badge className="bg-muted/50 text-muted-foreground text-xs border-0">שומש</Badge>
+                  ) : c.expiresAt && new Date(c.expiresAt) < new Date() ? (
+                    <Badge className="bg-red-900/30 text-red-400 text-xs border-0">פג תוקף</Badge>
+                  ) : (
+                    <Badge className="bg-emerald-900/30 text-emerald-400 text-xs border-0">פעיל</Badge>
+                  )}
+                </div>
+                {c.label && <p className="text-xs text-muted-foreground truncate">{c.label}</p>}
+                {c.expiresAt && <p className="text-xs text-muted-foreground">תפוגה: {formatDate(c.expiresAt)}</p>}
+                {c.usedAt && <p className="text-xs text-muted-foreground">שומש: {formatDate(c.usedAt)}</p>}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {!c.usedAt && (
+                  <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => copyCode(c.code, c.id)}>
+                    {copiedId === c.id ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  </Button>
+                )}
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button size="sm" variant="ghost" className="text-destructive h-8 w-8 p-0">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent className="bg-card border-card-border" dir="rtl">
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>מחיקת קוד</AlertDialogTitle>
+                      <AlertDialogDescription>האם למחוק את קוד הגישה {c.code}?</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>ביטול</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => deleteMutation.mutate(c.id)} className="bg-destructive">מחק</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            </Card>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Settings Tab ───────────────────────────────────────────────────────────
 
 function SettingsTab() {
   const [sound, setSound] = useState(() => localStorage.getItem("kds_sound") !== "false");
@@ -1084,13 +1390,15 @@ export default function Admin() {
   }
 
   const tabs = [
-    { value: "dashboard", label: "דשבורד",      icon: LayoutDashboard },
-    { value: "workers",   label: "עובדים",       icon: Users },
-    { value: "tasks",     label: "משימות",       icon: ChefHat },
-    { value: "chat",      label: "צ'אט",         icon: MessageCircle },
-    { value: "stats",     label: "סטטיסטיקות",  icon: BarChart2 },
-    { value: "logs",      label: "יומן",         icon: ScrollText },
-    { value: "settings",  label: "הגדרות",       icon: Settings2 },
+    { value: "dashboard",      label: "דשבורד",      icon: LayoutDashboard },
+    { value: "workers",        label: "עובדים",       icon: Users },
+    { value: "tasks",          label: "משימות",       icon: ChefHat },
+    { value: "chat",           label: "צ'אט",         icon: MessageCircle },
+    { value: "announcements",  label: "הודעות",       icon: Bell },
+    { value: "access",         label: "גישה",         icon: Key },
+    { value: "stats",          label: "סטטיסטיקות",  icon: BarChart2 },
+    { value: "logs",           label: "יומן",         icon: ScrollText },
+    { value: "settings",       label: "הגדרות",       icon: Settings2 },
   ];
 
   return (
@@ -1134,6 +1442,12 @@ export default function Admin() {
         </TabsContent>
         <TabsContent value="chat">
           <ChatTab users={users} me={me} />
+        </TabsContent>
+        <TabsContent value="announcements">
+          <AnnouncementsTab />
+        </TabsContent>
+        <TabsContent value="access">
+          <AccessTab />
         </TabsContent>
         <TabsContent value="stats">
           <StatsTab tasks={tasks} users={users} />
