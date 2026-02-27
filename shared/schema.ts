@@ -41,6 +41,7 @@ export const tasks = pgTable("tasks", {
   category: text("category").notNull().default("prep"), // 'prep' | 'cook' | 'clean' | 'other'
   timeEstimate: integer("time_estimate"), // in minutes
   assignedTo: varchar("assigned_to").references(() => users.id),
+  completedBy: varchar("completed_by").references(() => users.id),
   createdBy: varchar("created_by").references(() => users.id),
   orderId: integer("order_id"), // link to order if created from an order
   startedAt: timestamp("started_at"),
@@ -193,3 +194,13 @@ export const adminSettings = pgTable("admin_settings", {
 });
 
 export type AdminSetting = typeof adminSettings.$inferSelect;
+
+// ========= WORKER PERMISSIONS =========
+
+export const workerPermissions = pgTable("worker_permissions", {
+  userId: varchar("user_id").primaryKey().references(() => users.id),
+  pages: text("pages").array().notNull().default(sql`ARRAY['dashboard','orders','chat']::text[]`),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export type WorkerPermission = typeof workerPermissions.$inferSelect;

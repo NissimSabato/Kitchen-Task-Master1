@@ -575,16 +575,18 @@ function TasksTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
                 <th className="px-4 py-3 font-medium">עדיפות</th>
                 <th className="px-4 py-3 font-medium">קטגוריה</th>
                 <th className="px-4 py-3 font-medium">עובד</th>
+                <th className="px-4 py-3 font-medium">בוצע ע"י</th>
                 <th className="px-4 py-3 font-medium">נוצר</th>
                 <th className="px-4 py-3 font-medium">פעולות</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {filtered.length === 0 && (
-                <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">לא נמצאו משימות</td></tr>
+                <tr><td colSpan={8} className="py-10 text-center text-muted-foreground">לא נמצאו משימות</td></tr>
               )}
               {filtered.map((t) => {
                 const assignee = t.assignedTo ? usersMap[t.assignedTo] : null;
+                const completer = (t as any).completedBy ? usersMap[(t as any).completedBy] : null;
                 return (
                   <tr key={t.id} className="hover:bg-muted/20 transition-colors" data-testid={`admin-task-row-${t.id}`}>
                     <td className="px-4 py-3">
@@ -615,6 +617,14 @@ function TasksTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
                         <div className="flex items-center gap-1.5">
                           <Avatar className="w-6 h-6"><AvatarFallback className="text-xs bg-primary/20 text-primary">{getInitials(assignee)}</AvatarFallback></Avatar>
                           <span className="text-xs">{getDisplayName(assignee)}</span>
+                        </div>
+                      ) : <span className="text-muted-foreground text-xs">—</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      {completer ? (
+                        <div className="flex items-center gap-1.5">
+                          <Avatar className="w-6 h-6"><AvatarFallback className="text-xs bg-emerald-900/40 text-emerald-400">{getInitials(completer)}</AvatarFallback></Avatar>
+                          <span className="text-xs text-emerald-400">{getDisplayName(completer)}</span>
                         </div>
                       ) : <span className="text-muted-foreground text-xs">—</span>}
                     </td>
@@ -1001,6 +1011,112 @@ function LogsTab({ users }: { users: User[] }) {
           })}
         </div>
       </Card>
+    </div>
+  );
+}
+
+// ─── Permissions Tab ───────────────────────────────────────────────────────
+
+const ALL_PAGES = [
+  { key: "dashboard", label: "לוח מטבח" },
+  { key: "orders",    label: "הזמנות" },
+  { key: "chat",      label: "צ'אט" },
+];
+
+function PermissionsTab({ users }: { users: User[] }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const { data: perms = [], isLoading } = useQuery<{ userId: string; pages: string[] }[]>({
+    queryKey: ["/api/permissions"],
+  });
+
+  const permsMap = useMemo(() =>
+    Object.fromEntries(perms.map((p) => [p.userId, p.pages])),
+    [perms]
+  );
+
+  const getPages = (userId: string) =>
+    permsMap[userId] ?? ["dashboard", "orders", "chat"];
+
+  const saveMutation = useMutation({
+    mutationFn: ({ userId, pages }: { userId: string; pages: string[] }) =>
+      apiRequest("PUT", `/api/permissions/${userId}`, { pages }),
+    onSuccess: () => {
+      toast({ title: "הרשאות עודכנו!" });
+      qc.invalidateQueries({ queryKey: ["/api/permissions"] });
+    },
+    onError: () => toast({ title: "שגיאה", variant: "destructive" }),
+  });
+
+  const toggle = (userId: string, page: string, checked: boolean) => {
+    const current = getPages(userId);
+    const next = checked ? [...current, page] : current.filter((p) => p !== page);
+    saveMutation.mutate({ userId, pages: next });
+  };
+
+  const workers = users.filter((u) => (u as any).role !== "admin");
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 mb-2">
+        <Key className="w-4 h-4 text-primary" />
+        <h3 className="font-bold text-sm text-foreground">הרשאות גישה לעובדים</h3>
+      </div>
+      <p className="text-xs text-muted-foreground">בחר אילו מסכים כל עובד יכול לראות. מנהלים תמיד יש להם גישה מלאה.</p>
+
+      {isLoading ? (
+        <Skeleton className="h-40 w-full" />
+      ) : workers.length === 0 ? (
+        <p className="text-sm text-muted-foreground text-center py-8">אין עובדים רשומים</p>
+      ) : (
+        <Card className="bg-card border-card-border overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-b border-border">
+                <tr className="text-muted-foreground text-right">
+                  <th className="px-4 py-3 font-medium">עובד</th>
+                  {ALL_PAGES.map((p) => (
+                    <th key={p.key} className="px-4 py-3 font-medium text-center">{p.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {workers.map((u) => {
+                  const pages = getPages(u.id);
+                  return (
+                    <tr key={u.id} className="hover:bg-muted/10">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <Avatar className="w-7 h-7">
+                            <AvatarImage src={(u as any).profileImageUrl ?? undefined} />
+                            <AvatarFallback className="text-xs bg-primary/20 text-primary">{getInitials(u)}</AvatarFallback>
+                          </Avatar>
+                          <div>
+                            <div className="font-medium text-foreground text-xs">{getDisplayName(u)}</div>
+                            <div className="text-xs text-muted-foreground">{u.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      {ALL_PAGES.map((p) => (
+                        <td key={p.key} className="px-4 py-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={pages.includes(p.key)}
+                            onChange={(e) => toggle(u.id, p.key, e.target.checked)}
+                            className="w-4 h-4 accent-primary cursor-pointer"
+                            data-testid={`perm-${u.id}-${p.key}`}
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }
@@ -1394,6 +1510,7 @@ export default function Admin() {
     { value: "workers",        label: "עובדים",       icon: Users },
     { value: "tasks",          label: "משימות",       icon: ChefHat },
     { value: "chat",           label: "צ'אט",         icon: MessageCircle },
+    { value: "permissions",    label: "הרשאות",       icon: Lock },
     { value: "announcements",  label: "הודעות",       icon: Bell },
     { value: "access",         label: "גישה",         icon: Key },
     { value: "stats",          label: "סטטיסטיקות",  icon: BarChart2 },
@@ -1442,6 +1559,9 @@ export default function Admin() {
         </TabsContent>
         <TabsContent value="chat">
           <ChatTab users={users} me={me} />
+        </TabsContent>
+        <TabsContent value="permissions">
+          <PermissionsTab users={users} />
         </TabsContent>
         <TabsContent value="announcements">
           <AnnouncementsTab />

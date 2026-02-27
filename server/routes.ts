@@ -191,6 +191,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (updates.status === "done" && !updates.completedAt) {
         updates.completedAt = new Date();
         updates.startedAt = updates.startedAt || new Date();
+        updates.completedBy = req.user.id;
       }
       const task = await storage.updateTask(Number(req.params.id), updates);
       broadcast({ type: "task_updated", task });
@@ -517,6 +518,28 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
     broadcast({ type: "broadcast", text, from: req.user.claims.sub });
     res.json({ success: true, recipients: allUsers.length - 1 });
+  });
+
+  // ===== Worker Permissions =====
+  app.get("/api/permissions", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const perms = await storage.getAllWorkerPermissions();
+    res.json(perms);
+  });
+
+  app.get("/api/permissions/me", isAuthenticated, async (req: any, res) => {
+    const pages = await storage.getWorkerPermissions(req.user.claims.sub);
+    res.json({ pages });
+  });
+
+  app.put("/api/permissions/:userId", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const { pages } = req.body;
+    if (!Array.isArray(pages)) return res.status(400).json({ message: "pages must be array" });
+    await storage.setWorkerPermissions(req.params.userId, pages);
+    res.json({ success: true });
   });
 
   // ===== Seed =====

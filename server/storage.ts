@@ -1,7 +1,7 @@
 import { db } from "./db";
 import {
   tasks, users, messages, notifications, activityLogs, taskTemplates, orders, orderItems,
-  scheduledAnnouncements, accessCodes, adminSettings,
+  scheduledAnnouncements, accessCodes, adminSettings, workerPermissions,
   type Task, type InsertTask, type User, type UpsertUser,
   type Message, type InsertMessage, type Notification, type InsertNotification,
   type ActivityLog, type InsertActivityLog,
@@ -9,7 +9,7 @@ import {
   type Order, type InsertOrder, type OrderItem, type InsertOrderItem,
   type ScheduledAnnouncement, type InsertAnnouncement,
   type AccessCode, type InsertAccessCode,
-  type AdminSetting,
+  type AdminSetting, type WorkerPermission,
 } from "@shared/schema";
 import { eq, and, or, desc, lte, isNull } from "drizzle-orm";
 
@@ -77,6 +77,11 @@ export interface IStorage {
   // Admin Settings
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
+
+  // Worker Permissions
+  getWorkerPermissions(userId: string): Promise<string[]>;
+  setWorkerPermissions(userId: string, pages: string[]): Promise<void>;
+  getAllWorkerPermissions(): Promise<WorkerPermission[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -316,6 +321,23 @@ export class DatabaseStorage implements IStorage {
       target: adminSettings.key,
       set: { value, updatedAt: new Date() },
     });
+  }
+
+  // ===== Worker Permissions =====
+  async getWorkerPermissions(userId: string): Promise<string[]> {
+    const [perm] = await db.select().from(workerPermissions).where(eq(workerPermissions.userId, userId));
+    return perm?.pages ?? ["dashboard", "orders", "chat"];
+  }
+
+  async setWorkerPermissions(userId: string, pages: string[]): Promise<void> {
+    await db.insert(workerPermissions).values({ userId, pages }).onConflictDoUpdate({
+      target: workerPermissions.userId,
+      set: { pages, updatedAt: new Date() },
+    });
+  }
+
+  async getAllWorkerPermissions(): Promise<WorkerPermission[]> {
+    return db.select().from(workerPermissions);
   }
 }
 

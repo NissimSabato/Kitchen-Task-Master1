@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useNotifications, useMarkAllRead } from "@/hooks/use-notifications";
 import { useUsers } from "@/hooks/use-users";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -34,9 +34,9 @@ function getDisplayName(u: User) {
 }
 
 const navItems = [
-  { href: "/", label: "לוח מטבח", icon: LayoutDashboard },
-  { href: "/orders", label: "הזמנות", icon: ClipboardList },
-  { href: "/chat", label: "צ'אט", icon: MessageCircle },
+  { href: "/",       label: "לוח מטבח", icon: LayoutDashboard, pageKey: "dashboard" },
+  { href: "/orders", label: "הזמנות",   icon: ClipboardList,   pageKey: "orders" },
+  { href: "/chat",   label: "צ'אט",     icon: MessageCircle,   pageKey: "chat" },
 ];
 
 const adminItems = [
@@ -168,6 +168,12 @@ export function AppSidebar() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isInstalled, setIsInstalled] = useState(false);
+  const isAdmin = (user as any)?.role === "admin";
+  const { data: permData } = useQuery<{ pages: string[] }>({
+    queryKey: ["/api/permissions/me"],
+    enabled: !!user && !isAdmin,
+  });
+  const allowedPages = isAdmin ? ["dashboard", "orders", "chat"] : (permData?.pages ?? ["dashboard", "orders", "chat"]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -224,7 +230,7 @@ export function AppSidebar() {
             <SidebarGroupLabel>ניווט ראשי</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                {navItems.map((item) => (
+                {navItems.filter((item) => allowedPages.includes(item.pageKey)).map((item) => (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
                       asChild
@@ -234,7 +240,7 @@ export function AppSidebar() {
                       <Link href={item.href} className="flex items-center gap-2">
                         <item.icon className="w-4 h-4" />
                         <span>{item.label}</span>
-                        {item.label === "צ'אט" && unread > 0 && (
+                        {item.pageKey === "chat" && unread > 0 && (
                           <Badge className="ml-auto bg-primary text-primary-foreground text-xs px-1.5 py-0">
                             {unread}
                           </Badge>
