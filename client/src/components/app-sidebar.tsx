@@ -11,7 +11,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
@@ -19,9 +18,9 @@ import {
   SidebarHeader, SidebarFooter,
 } from "@/components/ui/sidebar";
 import {
-  ChefHat, LayoutDashboard, MessageCircle, ShieldCheck,
+  LayoutDashboard, MessageCircle, ShieldCheck,
   Bell, LogOut, Circle, Flame, ClipboardList, UserCircle, Camera, Save, Download,
-  ClipboardCheck,
+  ClipboardCheck, X, ChevronLeft,
 } from "lucide-react";
 import type { User } from "@shared/schema";
 
@@ -98,7 +97,6 @@ function ProfileModal({ open, onClose, user }: { open: boolean; onClose: () => v
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
-          {/* Photo */}
           <div className="flex flex-col items-center gap-2">
             <div className="relative">
               <Avatar className="w-20 h-20">
@@ -116,41 +114,23 @@ function ProfileModal({ open, onClose, user }: { open: boolean; onClose: () => v
               </button>
             </div>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
-            <p className="text-xs text-muted-foreground">לחץ על המצלמה להחלפת תמונה (מקסימום 2MB)</p>
+            <p className="text-xs text-muted-foreground">לחץ על המצלמה להחלפת תמונה</p>
           </div>
 
-          {/* Name fields */}
           <div>
             <Label className="text-xs text-muted-foreground mb-1 block">שם פרטי</Label>
-            <Input
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              placeholder="שם פרטי"
-              className="bg-background border-input"
-              data-testid="input-profile-firstname"
-            />
+            <Input value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="שם פרטי" className="bg-background border-input" data-testid="input-profile-firstname" />
           </div>
           <div>
             <Label className="text-xs text-muted-foreground mb-1 block">שם משפחה</Label>
-            <Input
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              placeholder="שם משפחה"
-              className="bg-background border-input"
-              data-testid="input-profile-lastname"
-            />
+            <Input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="שם משפחה" className="bg-background border-input" data-testid="input-profile-lastname" />
           </div>
           <div>
             <Label className="text-xs text-muted-foreground mb-1 block">אימייל</Label>
             <Input value={user.email ?? ""} disabled className="bg-muted/30 border-input opacity-60" />
           </div>
 
-          <Button
-            className="w-full bg-primary text-primary-foreground"
-            disabled={saveMutation.isPending}
-            onClick={() => saveMutation.mutate()}
-            data-testid="button-save-profile"
-          >
+          <Button className="w-full bg-primary text-primary-foreground" disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()} data-testid="button-save-profile">
             <Save className="w-4 h-4 ml-1" />
             {saveMutation.isPending ? "שומר..." : "שמור שינויים"}
           </Button>
@@ -160,13 +140,120 @@ function ProfileModal({ open, onClose, user }: { open: boolean; onClose: () => v
   );
 }
 
+function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { data: notifications } = useNotifications();
+  const markAllRead = useMarkAllRead();
+  const [, navigate] = useLocation();
+
+  useEffect(() => {
+    if (open && notifications?.some((n) => !n.isRead)) {
+      markAllRead.mutate();
+    }
+  }, [open]);
+
+  const handleNotifClick = (type: string, refId: string | null) => {
+    onClose();
+    if (type === "task") navigate("/");
+    else if (type === "message") navigate("/chat");
+    else navigate("/");
+  };
+
+  const unread = notifications?.filter((n) => !n.isRead).length ?? 0;
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent
+        className="bg-card border-card-border p-0 max-w-sm w-[calc(100vw-32px)] sm:w-96 max-h-[80vh] flex flex-col overflow-hidden"
+        dir="rtl"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
+          <div className="flex items-center gap-2">
+            <Bell className="w-4 h-4 text-primary" />
+            <span className="font-bold text-sm text-foreground">התראות</span>
+            {unread > 0 && (
+              <Badge className="bg-destructive/20 text-destructive border-destructive/30 text-xs px-1.5 py-0">
+                {unread} חדשות
+              </Badge>
+            )}
+          </div>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-border/40">
+          {!notifications?.length ? (
+            <div className="flex flex-col items-center gap-3 py-14 text-muted-foreground">
+              <Bell className="w-10 h-10 opacity-15" />
+              <span className="text-sm">אין התראות</span>
+            </div>
+          ) : (
+            notifications.map((n) => {
+              const isTask = n.type === "task";
+              return (
+                <button
+                  key={n.id}
+                  onClick={() => handleNotifClick(n.type, n.refId)}
+                  className={`w-full text-right flex items-start gap-3 px-4 py-3.5 transition-colors active:scale-[0.99]
+                    ${!n.isRead ? "bg-primary/5" : ""}
+                    hover:bg-muted/10`}
+                  data-testid={`notification-item-${n.id}`}
+                >
+                  {/* Icon */}
+                  <div className={`mt-0.5 w-8 h-8 rounded-full flex items-center justify-center shrink-0
+                    ${isTask ? "bg-primary/15" : "bg-blue-500/15"}`}>
+                    {isTask
+                      ? <ClipboardCheck className="w-4 h-4 text-primary" />
+                      : <MessageCircle className="w-4 h-4 text-blue-400" />
+                    }
+                  </div>
+
+                  {/* Text */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className={`text-sm font-semibold leading-snug ${!n.isRead ? "text-foreground" : "text-muted-foreground"}`}>
+                        {n.title}
+                      </span>
+                      {!n.isRead && <span className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5" />}
+                    </div>
+                    {n.body && (
+                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 leading-relaxed">{n.body}</p>
+                    )}
+                    <div className="flex items-center justify-between mt-1.5">
+                      <span className="text-[11px] text-muted-foreground/60">
+                        {new Date(n.createdAt).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                      </span>
+                      <span className="text-[11px] text-primary/70 flex items-center gap-0.5">
+                        {isTask ? "לוח מטבח" : "צ'אט"} <ChevronLeft className="w-3 h-3" />
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* Footer */}
+        {(notifications?.length ?? 0) > 0 && (
+          <div className="px-4 py-2.5 border-t border-border bg-muted/5 shrink-0">
+            <span className="text-xs text-muted-foreground">{notifications?.length} התראות בסך הכל</span>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function AppSidebar() {
   const { user, logout } = useAuth();
   const [location] = useLocation();
   const { data: notifications } = useNotifications();
-  const markAllRead = useMarkAllRead();
   const { data: users } = useUsers();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const isAdmin = (user as any)?.role === "admin";
@@ -200,16 +287,19 @@ export function AppSidebar() {
   return (
     <>
       <Sidebar>
-        {/* Header */}
-        <SidebarHeader className="p-4 border-b border-sidebar-border">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center">
-              <ChefHat className="w-6 h-6 text-primary" />
+        {/* Header — Luciana Logo */}
+        <SidebarHeader className="p-0 border-b border-sidebar-border">
+          <div className="flex items-center gap-3 px-4 py-3">
+            <div className="w-10 h-10 rounded-xl overflow-hidden border border-primary/30 shrink-0 bg-black/20">
+              <img src="/luciana-icon.png" alt="Luciana" className="w-full h-full object-cover" />
             </div>
             <div>
-              <div className="font-black text-sidebar-foreground text-base leading-tight">Luciana</div>
-              <div className="text-xs text-sidebar-foreground/50 flex items-center gap-1">
-                <Flame className="w-3 h-3 text-primary" /> סרוויס פעיל
+              <div className="font-black text-sidebar-foreground text-base leading-tight tracking-wide">
+                Luciana <span className="text-primary text-xs font-semibold">Kitchen</span>
+              </div>
+              <div className="text-xs text-sidebar-foreground/50 flex items-center gap-1 mt-0.5">
+                <Flame className="w-3 h-3 text-primary" />
+                <span>סרוויס פעיל</span>
               </div>
             </div>
           </div>
@@ -233,16 +323,12 @@ export function AppSidebar() {
               <SidebarMenu>
                 {navItems.filter((item) => allowedPages.includes(item.pageKey)).map((item) => (
                   <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton
-                      asChild
-                      isActive={location === item.href}
-                      data-testid={`nav-${item.label}`}
-                    >
+                    <SidebarMenuButton asChild isActive={location === item.href} data-testid={`nav-${item.label}`}>
                       <Link href={item.href} className="flex items-center gap-2">
                         <item.icon className="w-4 h-4" />
                         <span>{item.label}</span>
                         {item.pageKey === "chat" && unread > 0 && (
-                          <Badge className="ml-auto bg-primary text-primary-foreground text-xs px-1.5 py-0">
+                          <Badge className="mr-auto bg-primary text-primary-foreground text-xs px-1.5 py-0">
                             {unread}
                           </Badge>
                         )}
@@ -255,7 +341,7 @@ export function AppSidebar() {
           </SidebarGroup>
 
           {/* Admin nav */}
-          {(user as any)?.role === "admin" && (
+          {isAdmin && (
             <SidebarGroup>
               <SidebarGroupLabel>ניהול</SidebarGroupLabel>
               <SidebarGroupContent>
@@ -291,92 +377,22 @@ export function AppSidebar() {
             </SidebarGroup>
           )}
 
-          {/* Notifications */}
+          {/* Notifications — opens Dialog (mobile-friendly) */}
           <SidebarGroup>
             <SidebarGroupContent>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <button
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover-elevate text-sidebar-foreground/80 text-sm font-medium relative"
-                    onClick={() => { if (unread > 0) markAllRead.mutate(); }}
-                    data-testid="button-notifications"
-                  >
-                    <Bell className="w-4 h-4" />
-                    <span>התראות</span>
-                    {unread > 0 && (
-                      <Badge className="mr-auto bg-destructive text-destructive-foreground text-xs min-w-[20px] h-5 flex items-center justify-center px-1.5">
-                        {unread}
-                      </Badge>
-                    )}
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  className="w-88 bg-popover border-popover-border p-0 shadow-xl"
-                  side="left"
-                  align="start"
-                  style={{ width: "340px" }}
-                >
-                  {/* Header */}
-                  <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                    <div className="flex items-center gap-2">
-                      <Bell className="w-4 h-4 text-primary" />
-                      <span className="font-bold text-sm text-foreground">התראות</span>
-                    </div>
-                    {(notifications?.length ?? 0) > 0 && (
-                      <Badge className={`text-xs px-2 py-0 ${unread > 0 ? "bg-destructive/20 text-destructive border-destructive/30" : "bg-muted text-muted-foreground border-border"}`}>
-                        {unread > 0 ? `${unread} חדשות` : "הכל נקרא"}
-                      </Badge>
-                    )}
-                  </div>
-
-                  {/* List */}
-                  <div className="max-h-[360px] overflow-y-auto divide-y divide-border/50">
-                    {!notifications?.length ? (
-                      <div className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
-                        <Bell className="w-8 h-8 opacity-20" />
-                        <span className="text-sm">אין התראות</span>
-                      </div>
-                    ) : (
-                      notifications.map((n) => {
-                        const icon = n.type === "task"
-                          ? <ClipboardCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                          : <MessageCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />;
-                        return (
-                          <div
-                            key={n.id}
-                            className={`flex items-start gap-3 px-4 py-3 transition-colors ${!n.isRead ? "bg-primary/5 hover:bg-primary/8" : "hover:bg-muted/10"}`}
-                          >
-                            <div className="mt-0.5 w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-muted">
-                              {icon}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className={`text-xs font-semibold truncate ${!n.isRead ? "text-foreground" : "text-muted-foreground"}`}>
-                                  {n.title}
-                                </span>
-                                {!n.isRead && <span className="w-2 h-2 rounded-full bg-primary shrink-0" />}
-                              </div>
-                              {n.body && (
-                                <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 leading-relaxed">{n.body}</p>
-                              )}
-                              <span className="text-[10px] text-muted-foreground/60 mt-1 block">
-                                {new Date(n.createdAt).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  {/* Footer */}
-                  {(notifications?.length ?? 0) > 0 && (
-                    <div className="px-4 py-2 border-t border-border bg-muted/5">
-                      <span className="text-xs text-muted-foreground">{notifications?.length} התראות בסך הכל</span>
-                    </div>
-                  )}
-                </PopoverContent>
-              </Popover>
+              <button
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-sidebar-accent transition-colors text-sidebar-foreground/80 text-sm font-medium"
+                onClick={() => setNotifOpen(true)}
+                data-testid="button-notifications"
+              >
+                <Bell className="w-4 h-4" />
+                <span>התראות</span>
+                {unread > 0 && (
+                  <Badge className="mr-auto bg-destructive text-destructive-foreground text-xs min-w-[20px] h-5 flex items-center justify-center px-1.5">
+                    {unread}
+                  </Badge>
+                )}
+              </button>
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
@@ -399,11 +415,7 @@ export function AppSidebar() {
                 </Avatar>
               </button>
               <div className="flex-1 min-w-0">
-                <button
-                  onClick={() => setProfileOpen(true)}
-                  className="text-right w-full"
-                  data-testid="button-profile-name"
-                >
+                <button onClick={() => setProfileOpen(true)} className="text-right w-full" data-testid="button-profile-name">
                   <div className="text-sm font-semibold text-sidebar-foreground truncate hover:text-primary transition-colors">
                     {getDisplayName(user as any)}
                   </div>
@@ -412,13 +424,7 @@ export function AppSidebar() {
                   </div>
                 </button>
               </div>
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={() => logout()}
-                className="shrink-0 text-sidebar-foreground/60"
-                data-testid="button-logout"
-              >
+              <Button size="icon" variant="ghost" onClick={() => logout()} className="shrink-0 text-sidebar-foreground/60" data-testid="button-logout">
                 <LogOut className="w-4 h-4" />
               </Button>
             </div>
@@ -429,6 +435,8 @@ export function AppSidebar() {
       {user && profileOpen && (
         <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} user={user as any} />
       )}
+
+      <NotificationsDialog open={notifOpen} onClose={() => setNotifOpen(false)} />
     </>
   );
 }
