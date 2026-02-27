@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, text, serial, integer, boolean, timestamp, varchar, index, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, boolean, timestamp, varchar, index, jsonb, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -205,3 +205,167 @@ export const workerPermissions = pgTable("worker_permissions", {
 });
 
 export type WorkerPermission = typeof workerPermissions.$inferSelect;
+
+// ========= MENU CATEGORIES =========
+
+export const menuCategories = pgTable("menu_categories", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 100 }).notNull(),
+  icon: varchar("icon", { length: 50 }).default("utensils"),
+  sortOrder: integer("sort_order").default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertMenuCategorySchema = createInsertSchema(menuCategories).omit({ id: true, createdAt: true });
+export type MenuCategory = typeof menuCategories.$inferSelect;
+export type InsertMenuCategory = z.infer<typeof insertMenuCategorySchema>;
+
+// ========= MENU ITEMS =========
+
+export const menuItems = pgTable("menu_items", {
+  id: serial("id").primaryKey(),
+  categoryId: integer("category_id").references(() => menuCategories.id),
+  name: varchar("name", { length: 200 }).notNull(),
+  description: text("description"),
+  price: integer("price").notNull().default(0), // in agorot (₪ × 100)
+  cost: integer("cost").default(0), // production cost in agorot
+  isAvailable: boolean("is_available").notNull().default(true),
+  imageUrl: text("image_url"),
+  preparationTime: integer("preparation_time").default(15), // minutes
+  allergens: text("allergens"), // comma-separated
+  sortOrder: integer("sort_order").default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertMenuItemSchema = createInsertSchema(menuItems).omit({ id: true, createdAt: true, updatedAt: true });
+export type MenuItem = typeof menuItems.$inferSelect;
+export type InsertMenuItem = z.infer<typeof insertMenuItemSchema>;
+
+// ========= SUPPLIERS =========
+
+export const suppliers = pgTable("suppliers", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 200 }).notNull(),
+  contactName: varchar("contact_name", { length: 200 }),
+  phone: varchar("phone", { length: 50 }),
+  email: varchar("email", { length: 200 }),
+  category: varchar("category", { length: 100 }), // produce, meat, dairy, beverage, etc.
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertSupplierSchema = createInsertSchema(suppliers).omit({ id: true, createdAt: true });
+export type Supplier = typeof suppliers.$inferSelect;
+export type InsertSupplier = z.infer<typeof insertSupplierSchema>;
+
+// ========= INVENTORY =========
+
+export const inventory = pgTable("inventory", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 200 }).notNull(),
+  unit: varchar("unit", { length: 50 }).notNull().default("יח'"), // kg, ליטר, יח', etc.
+  quantity: real("quantity").notNull().default(0),
+  minQuantity: real("min_quantity").notNull().default(0),
+  costPerUnit: integer("cost_per_unit").default(0), // in agorot
+  supplierId: integer("supplier_id").references(() => suppliers.id),
+  category: varchar("category", { length: 100 }),
+  updatedAt: timestamp("updated_at").defaultNow(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertInventorySchema = createInsertSchema(inventory).omit({ id: true, createdAt: true, updatedAt: true });
+export type InventoryItem = typeof inventory.$inferSelect;
+export type InsertInventoryItem = z.infer<typeof insertInventorySchema>;
+
+// ========= INVENTORY TRANSACTIONS =========
+
+export const inventoryTransactions = pgTable("inventory_transactions", {
+  id: serial("id").primaryKey(),
+  inventoryId: integer("inventory_id").notNull().references(() => inventory.id, { onDelete: "cascade" }),
+  type: varchar("type", { length: 20 }).notNull(), // 'in' | 'out' | 'adjustment'
+  quantity: real("quantity").notNull(),
+  reason: text("reason"),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertInventoryTransactionSchema = createInsertSchema(inventoryTransactions).omit({ id: true, createdAt: true });
+export type InventoryTransaction = typeof inventoryTransactions.$inferSelect;
+export type InsertInventoryTransaction = z.infer<typeof insertInventoryTransactionSchema>;
+
+// ========= SHIFTS =========
+
+export const shifts = pgTable("shifts", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  date: varchar("date", { length: 10 }).notNull(), // YYYY-MM-DD
+  startTime: varchar("start_time", { length: 5 }).notNull(), // HH:MM
+  endTime: varchar("end_time", { length: 5 }).notNull(), // HH:MM
+  role: varchar("role", { length: 100 }),
+  notes: text("notes"),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertShiftSchema = createInsertSchema(shifts).omit({ id: true, createdAt: true });
+export type Shift = typeof shifts.$inferSelect;
+export type InsertShift = z.infer<typeof insertShiftSchema>;
+
+// ========= ATTENDANCE =========
+
+export const attendance = pgTable("attendance", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  date: varchar("date", { length: 10 }).notNull(), // YYYY-MM-DD
+  clockIn: timestamp("clock_in"),
+  clockOut: timestamp("clock_out"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertAttendanceSchema = createInsertSchema(attendance).omit({ id: true, createdAt: true });
+export type Attendance = typeof attendance.$inferSelect;
+export type InsertAttendance = z.infer<typeof insertAttendanceSchema>;
+
+// ========= POS ORDERS (Cashier) =========
+
+export const posOrders = pgTable("pos_orders", {
+  id: serial("id").primaryKey(),
+  tableNumber: varchar("table_number", { length: 20 }),
+  customerName: varchar("customer_name", { length: 200 }),
+  items: text("items").notNull().default("[]"), // JSON array of {id, name, price, quantity}
+  subtotal: integer("subtotal").notNull().default(0), // agorot
+  taxAmount: integer("tax_amount").notNull().default(0), // agorot
+  tipAmount: integer("tip_amount").notNull().default(0), // agorot
+  total: integer("total").notNull().default(0), // agorot
+  paymentMethod: varchar("payment_method", { length: 50 }).default("cash"), // cash | card | transfer
+  status: varchar("status", { length: 20 }).notNull().default("open"), // open | paid | cancelled
+  notes: text("notes"),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+  paidAt: timestamp("paid_at"),
+});
+
+export const insertPosOrderSchema = createInsertSchema(posOrders).omit({ id: true, createdAt: true, paidAt: true });
+export type PosOrder = typeof posOrders.$inferSelect;
+export type InsertPosOrder = z.infer<typeof insertPosOrderSchema>;
+
+// ========= MAINTENANCE LOGS =========
+
+export const maintenanceLogs = pgTable("maintenance_logs", {
+  id: serial("id").primaryKey(),
+  title: varchar("title", { length: 200 }).notNull(),
+  description: text("description"),
+  equipment: varchar("equipment", { length: 200 }),
+  priority: varchar("priority", { length: 20 }).notNull().default("medium"), // low | medium | high | urgent
+  status: varchar("status", { length: 20 }).notNull().default("open"), // open | in_progress | resolved
+  assignedTo: varchar("assigned_to").references(() => users.id),
+  resolvedAt: timestamp("resolved_at"),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertMaintenanceLogSchema = createInsertSchema(maintenanceLogs).omit({ id: true, createdAt: true, resolvedAt: true });
+export type MaintenanceLog = typeof maintenanceLogs.$inferSelect;
+export type InsertMaintenanceLog = z.infer<typeof insertMaintenanceLogSchema>;

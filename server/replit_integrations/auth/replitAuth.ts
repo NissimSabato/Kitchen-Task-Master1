@@ -96,7 +96,7 @@ export async function setupAuth(app: Express) {
     if (isNew) {
       // Store flag so the callback route can notify admin
       (user as any).isNewUser = true;
-      (user as any).newUserEmail = tokens.claims()["email"];
+      (user as any).newUserEmail = (tokens.claims() as any)?.["email"] ?? null;
     }
     verified(null, user);
   };

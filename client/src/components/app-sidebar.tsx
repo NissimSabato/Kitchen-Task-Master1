@@ -20,7 +20,8 @@ import {
 import {
   LayoutDashboard, MessageCircle, ShieldCheck,
   Bell, LogOut, Circle, Flame, ClipboardList, UserCircle, Camera, Save, Download,
-  ClipboardCheck, X, ChevronLeft,
+  ClipboardCheck, X, ChevronLeft, Utensils, Clock, Package, ShoppingCart,
+  Wrench, BarChart3, Video
 } from "lucide-react";
 import type { User } from "@shared/schema";
 
@@ -34,13 +35,20 @@ function getDisplayName(u: User) {
 }
 
 const navItems = [
-  { href: "/",       label: "לוח מטבח", icon: LayoutDashboard, pageKey: "dashboard" },
-  { href: "/orders", label: "הזמנות",   icon: ClipboardList,   pageKey: "orders" },
-  { href: "/chat",   label: "צ'אט",     icon: MessageCircle,   pageKey: "chat" },
+  { href: "/",           label: "לוח מטבח",    icon: LayoutDashboard, pageKey: "dashboard" },
+  { href: "/orders",     label: "הזמנות",      icon: ClipboardList,   pageKey: "orders" },
+  { href: "/pos",        label: "קופה",        icon: ShoppingCart,    pageKey: "pos" },
+  { href: "/menu",       label: "תפריט",       icon: Utensils,        pageKey: "menu" },
+  { href: "/inventory",  label: "מלאי",        icon: Package,         pageKey: "inventory" },
+  { href: "/shifts",     label: "משמרות",      icon: Clock,           pageKey: "shifts" },
+  { href: "/maintenance",label: "תחזוקה",      icon: Wrench,          pageKey: "maintenance" },
+  { href: "/cameras",    label: "מצלמות",      icon: Video,           pageKey: "cameras" },
+  { href: "/chat",       label: "צ'אט",        icon: MessageCircle,   pageKey: "chat" },
 ];
 
 const adminItems = [
-  { href: "/admin", label: "פאנל מנהל", icon: ShieldCheck },
+  { href: "/reports", label: "דוחות", icon: BarChart3 },
+  { href: "/admin",   label: "פאנל מנהל", icon: ShieldCheck },
 ];
 
 function ProfileModal({ open, onClose, user }: { open: boolean; onClose: () => void; user: User }) {
@@ -233,7 +241,7 @@ function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => 
                     )}
                     <div className="flex items-center justify-between mt-1.5">
                       <span className="text-[11px] text-muted-foreground/60">
-                        {new Date(n.createdAt).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                        {n.createdAt ? new Date(n.createdAt).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}
                       </span>
                       <span className="text-[11px] text-primary/70 flex items-center gap-0.5">
                         {isTask ? "לוח מטבח" : "צ'אט"} <ChevronLeft className="w-3 h-3" />
@@ -279,7 +287,7 @@ export function AppSidebar() {
     queryKey: ["/api/permissions/me"],
     enabled: !!user && !isAdmin,
   });
-  const allowedPages = isAdmin ? ["dashboard", "orders", "chat"] : (permData?.pages ?? ["dashboard", "orders", "chat"]);
+  const allowedPages = isAdmin ? ["dashboard", "orders", "chat", "menu", "shifts"] : (permData?.pages ?? ["dashboard", "orders", "chat", "menu", "shifts"]);
 
   useEffect(() => {
     const handler = (e: Event) => {

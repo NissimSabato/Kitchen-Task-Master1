@@ -15,12 +15,27 @@ import Dashboard from "@/pages/dashboard";
 import Chat from "@/pages/chat";
 import Admin from "@/pages/admin";
 import Orders from "@/pages/orders";
+import Menu from "@/pages/menu";
+import Inventory from "@/pages/inventory";
+import Pos from "@/pages/pos";
+import Shifts from "@/pages/shifts";
+import Maintenance from "@/pages/maintenance";
+import Reports from "@/pages/reports";
+import Cameras from "@/pages/cameras";
+import QRMenu from "@/pages/qr-menu";
 
 const PAGE_TITLES: Record<string, string> = {
   "/": "לוח המטבח",
   "/chat": "צ'אט צוות",
   "/admin": "פאנל מנהל",
   "/orders": "הזמנות שולחנות",
+  "/menu": "ניהול תפריט",
+  "/inventory": "מלאי וספקים",
+  "/pos": "קופה",
+  "/shifts": "משמרות ונוכחות",
+  "/maintenance": "תחזוקה",
+  "/reports": "דוחות וניתוח",
+  "/cameras": "מצלמות",
 };
 
 function AppLayout() {
@@ -47,6 +62,13 @@ function AppLayout() {
               <Route path="/chat" component={Chat} />
               <Route path="/admin" component={Admin} />
               <Route path="/orders" component={Orders} />
+              <Route path="/menu" component={Menu} />
+              <Route path="/inventory" component={Inventory} />
+              <Route path="/pos" component={Pos} />
+              <Route path="/shifts" component={Shifts} />
+              <Route path="/maintenance" component={Maintenance} />
+              <Route path="/reports" component={Reports} />
+              <Route path="/cameras" component={Cameras} />
               <Route component={NotFound} />
             </Switch>
           </main>
@@ -85,7 +107,13 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
-        <AuthGate />
+        <Switch>
+          <Route path="/qr" component={QRMenu} />
+          <Route path="/menu/public" component={QRMenu} />
+          <Route>
+            <AuthGate />
+          </Route>
+        </Switch>
       </TooltipProvider>
     </QueryClientProvider>
   );

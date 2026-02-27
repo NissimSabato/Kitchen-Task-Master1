@@ -1,18 +1,28 @@
-# Kitchen KDS Management System
+# Luciana Kitchen — Full Restaurant Management System
 
 ## Overview
 
-This is a full-stack Hebrew-language Kitchen Display System (KDS) web application for managing kitchen operations. It provides real-time task management, internal team chat, and worker administration. The UI is entirely in Hebrew with RTL layout.
+A complete full-stack Hebrew-language restaurant management platform for Luciana Kitchen. Includes KDS, POS cashier, menu management, inventory tracking, shift scheduling, maintenance logs, BI reports, smart camera dashboard, and public QR menu. UI is entirely in Hebrew with RTL layout and dark theme.
 
 **Core Features:**
-- **KDS Dashboard** – Kitchen tasks displayed as cards with status columns (new → in_progress → done), priority levels (including a "crazy" mode with animations), categories (prep/cook/clean/other), and elapsed timers
-- **Internal Chat** – Direct messaging between team members with real-time updates
-- **Full Admin Panel** – 9-tab management panel (dashboard, workers, tasks, chat, announcements, access, stats, activity log, settings); charts via Recharts, broadcast messages, task assignment
-- **Scheduled Announcements** – Admin can schedule broadcast messages with datetime picker; sent automatically every 30s via WebSocket
-- **Access Codes** – Admin generates one-time worker access codes with optional expiry + labels; admin PIN setup with SHA256 hashing
-- **Profile Editing** – All users can edit their name and upload a profile photo (base64, max 2MB) via sidebar profile modal
-- **Notifications** – In-app notification system for messages and task events
-- **Activity Log** – Persistent audit log of all admin actions (create/delete tasks, change roles, broadcasts)
+- **KDS Dashboard** – Kitchen tasks with status columns (new → in_progress → done), "crazy" priority with confetti+sound, elapsed timers
+- **Table Orders** – Order management per table with status tracking
+- **POS Cashier** – Full point-of-sale with menu items, quantities, tip calculation, payment methods, recent orders history
+- **Menu Manager** – CRUD for categories and items, availability toggles, prices in ₪, allergens, prep time
+- **Public QR Menu** – `/qr` — no-auth public menu for customers to scan with QR code
+- **Inventory** – Stock tracking with low-stock alerts, transaction history (add/remove/adjust), supplier management
+- **Shifts** – Weekly calendar for scheduling, navigation between weeks, shift pills with time+role
+- **Attendance** – Clock in/out per day, admin view of all records with duration calculation
+- **Maintenance Log** – Issue tracking with priority/status, equipment field, assignment to users, resolve flow
+- **BI Reports** – Admin-only dashboard: KPI cards (revenue today/total, orders, active workers), low stock alerts, task stats, maintenance stats
+- **Cameras Dashboard** – Smart camera demo UI with 6 feeds, live clock, motion indicators, fullscreen modal
+- **Internal Chat** – Direct messaging between team members with real-time WebSocket updates
+- **Admin Panel** – 10-tab management panel (dashboard, workers, tasks, chat, permissions, announcements, access, stats, logs, settings)
+- **Approval System** – New users start pending; admin approves/rejects from Workers tab; pending page auto-polls
+- **Notifications** – In-app system; admin notified when new user registers
+- **Activity Log** – Persistent audit trail of all admin actions
+- **Worker Permissions** – Admin controls which pages each worker can see
+- **Profile Editing** – Name and photo upload (base64) via sidebar profile modal
 
 ## User Preferences
 
@@ -23,7 +33,7 @@ Preferred communication style: Simple, everyday language.
 ### Frontend Architecture
 
 - **Framework**: React (Vite) with TypeScript, served from `client/`
-- **Routing**: `wouter` for lightweight client-side routing with three main routes: `/` (Dashboard), `/chat`, `/admin`
+- **Routing**: `wouter` for lightweight client-side routing. Routes: `/` (Dashboard), `/orders`, `/pos`, `/menu`, `/inventory`, `/shifts`, `/maintenance`, `/reports`, `/cameras`, `/chat`, `/admin`. Public routes (no auth): `/qr`, `/menu/public`
 - **State Management**: TanStack Query (React Query) for all server state; no global client state store
 - **UI Components**: shadcn/ui component library (New York style) built on Radix UI primitives, stored in `client/src/components/ui/`
 - **Styling**: Tailwind CSS with a custom dark-mode-only theme (Kitchen KDS color palette). CSS variables define all colors. RTL enforced globally via `dir="rtl"` attributes

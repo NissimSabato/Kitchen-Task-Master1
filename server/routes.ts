@@ -575,6 +575,275 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ success: true });
   });
 
+  // ===== Menu Categories =====
+  app.get("/api/menu/categories", isAuthenticated, async (_req, res) => {
+    res.json(await storage.getMenuCategories());
+  });
+
+  app.post("/api/menu/categories", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const cat = await storage.createMenuCategory(req.body);
+    broadcast({ type: "menu_updated" });
+    res.json(cat);
+  });
+
+  app.put("/api/menu/categories/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const cat = await storage.updateMenuCategory(Number(req.params.id), req.body);
+    broadcast({ type: "menu_updated" });
+    res.json(cat);
+  });
+
+  app.delete("/api/menu/categories/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteMenuCategory(Number(req.params.id));
+    broadcast({ type: "menu_updated" });
+    res.json({ success: true });
+  });
+
+  // ===== Menu Items =====
+  app.get("/api/menu/items", isAuthenticated, async (req: any, res) => {
+    const categoryId = req.query.categoryId ? Number(req.query.categoryId) : undefined;
+    res.json(await storage.getMenuItems(categoryId));
+  });
+
+  // Public menu endpoint (no auth — for QR menu)
+  app.get("/api/public/menu", async (_req, res) => {
+    const [cats, items] = await Promise.all([storage.getMenuCategories(), storage.getMenuItems()]);
+    res.json({ categories: cats, items: items.filter((i) => i.isAvailable) });
+  });
+
+  app.post("/api/menu/items", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const item = await storage.createMenuItem(req.body);
+    broadcast({ type: "menu_updated" });
+    res.json(item);
+  });
+
+  app.put("/api/menu/items/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const item = await storage.updateMenuItem(Number(req.params.id), req.body);
+    broadcast({ type: "menu_updated" });
+    res.json(item);
+  });
+
+  app.delete("/api/menu/items/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteMenuItem(Number(req.params.id));
+    broadcast({ type: "menu_updated" });
+    res.json({ success: true });
+  });
+
+  // ===== Suppliers =====
+  app.get("/api/suppliers", isAuthenticated, async (_req, res) => {
+    res.json(await storage.getSuppliers());
+  });
+
+  app.post("/api/suppliers", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    res.json(await storage.createSupplier(req.body));
+  });
+
+  app.put("/api/suppliers/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    res.json(await storage.updateSupplier(Number(req.params.id), req.body));
+  });
+
+  app.delete("/api/suppliers/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteSupplier(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  // ===== Inventory =====
+  app.get("/api/inventory", isAuthenticated, async (_req, res) => {
+    res.json(await storage.getInventory());
+  });
+
+  app.post("/api/inventory", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const item = await storage.createInventoryItem(req.body);
+    broadcast({ type: "inventory_updated" });
+    res.json(item);
+  });
+
+  app.put("/api/inventory/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const item = await storage.updateInventoryItem(Number(req.params.id), req.body);
+    broadcast({ type: "inventory_updated" });
+    res.json(item);
+  });
+
+  app.delete("/api/inventory/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteInventoryItem(Number(req.params.id));
+    broadcast({ type: "inventory_updated" });
+    res.json({ success: true });
+  });
+
+  app.get("/api/inventory/transactions", isAuthenticated, async (req: any, res) => {
+    const inventoryId = req.query.inventoryId ? Number(req.query.inventoryId) : undefined;
+    res.json(await storage.getInventoryTransactions(inventoryId));
+  });
+
+  app.post("/api/inventory/transactions", isAuthenticated, async (req: any, res) => {
+    const tx = await storage.createInventoryTransaction({ ...req.body, createdBy: req.user.claims.sub });
+    broadcast({ type: "inventory_updated" });
+    res.json(tx);
+  });
+
+  // ===== Shifts =====
+  app.get("/api/shifts", isAuthenticated, async (_req, res) => {
+    res.json(await storage.getShifts());
+  });
+
+  app.post("/api/shifts", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const shift = await storage.createShift({ ...req.body, createdBy: req.user.claims.sub });
+    broadcast({ type: "shifts_updated" });
+    res.json(shift);
+  });
+
+  app.put("/api/shifts/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const shift = await storage.updateShift(Number(req.params.id), req.body);
+    broadcast({ type: "shifts_updated" });
+    res.json(shift);
+  });
+
+  app.delete("/api/shifts/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteShift(Number(req.params.id));
+    broadcast({ type: "shifts_updated" });
+    res.json({ success: true });
+  });
+
+  // ===== Attendance =====
+  app.get("/api/attendance", isAuthenticated, async (req: any, res) => {
+    const userId = (req.query.userId as string) || undefined;
+    const date = (req.query.date as string) || undefined;
+    res.json(await storage.getAttendance(userId, date));
+  });
+
+  app.post("/api/attendance/clock-in", isAuthenticated, async (req: any, res) => {
+    const userId = req.user.claims.sub;
+    const today = new Date().toISOString().slice(0, 10);
+    const existing = await storage.getAttendance(userId, today);
+    if (existing.length > 0 && !existing[existing.length - 1].clockOut) {
+      return res.status(400).json({ message: "כבר נרשמת כניסה היום" });
+    }
+    const record = await storage.clockIn(userId, today);
+    broadcast({ type: "attendance_updated" });
+    res.json(record);
+  });
+
+  app.post("/api/attendance/clock-out", isAuthenticated, async (req: any, res) => {
+    const userId = req.user.claims.sub;
+    const today = new Date().toISOString().slice(0, 10);
+    const records = await storage.getAttendance(userId, today);
+    const open = records.find((r) => !r.clockOut);
+    if (!open) return res.status(400).json({ message: "לא נמצאה כניסה פתוחה" });
+    const record = await storage.clockOut(open.id);
+    broadcast({ type: "attendance_updated" });
+    res.json(record);
+  });
+
+  app.post("/api/attendance", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    res.json(await storage.createAttendance(req.body));
+  });
+
+  // ===== POS Orders (Cashier) =====
+  app.get("/api/pos/orders", isAuthenticated, async (_req, res) => {
+    res.json(await storage.getPosOrders());
+  });
+
+  app.post("/api/pos/orders", isAuthenticated, async (req: any, res) => {
+    const order = await storage.createPosOrder({ ...req.body, createdBy: req.user.claims.sub });
+    broadcast({ type: "pos_updated" });
+    res.json(order);
+  });
+
+  app.put("/api/pos/orders/:id", isAuthenticated, async (req: any, res) => {
+    const order = await storage.updatePosOrder(Number(req.params.id), req.body);
+    broadcast({ type: "pos_updated" });
+    res.json(order);
+  });
+
+  app.delete("/api/pos/orders/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deletePosOrder(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  // ===== Maintenance Logs =====
+  app.get("/api/maintenance", isAuthenticated, async (_req, res) => {
+    res.json(await storage.getMaintenanceLogs());
+  });
+
+  app.post("/api/maintenance", isAuthenticated, async (req: any, res) => {
+    const log = await storage.createMaintenanceLog({ ...req.body, createdBy: req.user.claims.sub });
+    broadcast({ type: "maintenance_updated" });
+    res.json(log);
+  });
+
+  app.put("/api/maintenance/:id", isAuthenticated, async (req: any, res) => {
+    const log = await storage.updateMaintenanceLog(Number(req.params.id), req.body);
+    broadcast({ type: "maintenance_updated" });
+    res.json(log);
+  });
+
+  app.delete("/api/maintenance/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    await storage.deleteMaintenanceLog(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  // ===== Reports / BI =====
+  app.get("/api/reports/summary", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
+    const [allPosOrders, allTasks, allUsers, allInventory] = await Promise.all([
+      storage.getPosOrders(),
+      storage.getTasks(),
+      storage.getAllUsers(),
+      storage.getInventory(),
+    ]);
+    const paid = allPosOrders.filter((o) => o.status === "paid");
+    const totalRevenue = paid.reduce((sum, o) => sum + o.total, 0);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayRevenue = paid.filter((o) => o.createdAt?.toISOString().slice(0, 10) === todayStr).reduce((sum, o) => sum + o.total, 0);
+    const lowStock = allInventory.filter((i) => i.quantity <= i.minQuantity);
+    res.json({
+      totalRevenue,
+      todayRevenue,
+      totalOrders: paid.length,
+      todayOrders: paid.filter((o) => o.createdAt?.toISOString().slice(0, 10) === todayStr).length,
+      tasksDone: allTasks.filter((t) => t.status === "done").length,
+      activeWorkers: allUsers.filter((u) => u.isOnline).length,
+      lowStockCount: lowStock.length,
+      lowStockItems: lowStock.slice(0, 5),
+    });
+  });
+
   // ===== Seed =====
   await seedDatabase();
 
@@ -582,11 +851,42 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 }
 
 async function seedDatabase() {
+  // Seed menu categories and items
+  const existingCats = await storage.getMenuCategories();
+  if (existingCats.length === 0) {
+    const appetizers = await storage.createMenuCategory({ name: "מנות ראשונות", icon: "salad", sortOrder: 1 });
+    const mains = await storage.createMenuCategory({ name: "מנות עיקריות", icon: "utensils", sortOrder: 2 });
+    const drinks = await storage.createMenuCategory({ name: "משקאות", icon: "coffee", sortOrder: 3 });
+    const desserts = await storage.createMenuCategory({ name: "קינוחים", icon: "cake", sortOrder: 4 });
+    await storage.createMenuItem({ categoryId: appetizers.id, name: "סלט ירקות", description: "ירקות טריים עם שמן זית ולימון", price: 3900, cost: 1200, preparationTime: 5, isAvailable: true, sortOrder: 1 });
+    await storage.createMenuItem({ categoryId: appetizers.id, name: "מרק ירקות", description: "מרק בית עם לחם", price: 4200, cost: 800, preparationTime: 8, isAvailable: true, sortOrder: 2 });
+    await storage.createMenuItem({ categoryId: mains.id, name: "שניצל עוף", description: "שניצל פריך עם פירה וירקות", price: 7900, cost: 2500, preparationTime: 15, isAvailable: true, sortOrder: 1 });
+    await storage.createMenuItem({ categoryId: mains.id, name: "דג ים נורבגי", description: "פילה סלמון עם לימון וצלפים", price: 9900, cost: 4000, preparationTime: 20, isAvailable: true, sortOrder: 2 });
+    await storage.createMenuItem({ categoryId: mains.id, name: "פסטה ארבע גבינות", description: "פסטה אל דנטה עם רוטב גבינות", price: 6800, cost: 1800, preparationTime: 12, isAvailable: true, sortOrder: 3 });
+    await storage.createMenuItem({ categoryId: drinks.id, name: "מיץ תפוזים טרי", description: "מיץ סחוט טרי", price: 1800, cost: 400, preparationTime: 3, isAvailable: true, sortOrder: 1 });
+    await storage.createMenuItem({ categoryId: drinks.id, name: "קפה אמריקנו", description: "קפה שחור", price: 1200, cost: 200, preparationTime: 2, isAvailable: true, sortOrder: 2 });
+    await storage.createMenuItem({ categoryId: desserts.id, name: "פנקוטה וניל", description: "קרם איטלקי עם רוטב פירות יער", price: 3200, cost: 900, preparationTime: 2, isAvailable: true, sortOrder: 1 });
+  }
+
+  // Seed inventory items
+  const existingInv = await storage.getInventory();
+  if (existingInv.length === 0) {
+    await storage.createInventoryItem({ name: "עגבניות", unit: "ק\"ג", quantity: 12, minQuantity: 5, category: "ירקות", costPerUnit: 500 });
+    await storage.createInventoryItem({ name: "שמן זית", unit: "ליטר", quantity: 8, minQuantity: 3, category: "שמנים", costPerUnit: 2500 });
+    await storage.createInventoryItem({ name: "חזה עוף", unit: "ק\"ג", quantity: 6, minQuantity: 8, category: "בשר", costPerUnit: 4500 });
+    await storage.createInventoryItem({ name: "קמח", unit: "ק\"ג", quantity: 20, minQuantity: 5, category: "יבשים", costPerUnit: 300 });
+    await storage.createInventoryItem({ name: "חמאה", unit: "ק\"ג", quantity: 2, minQuantity: 3, category: "מוצרי חלב", costPerUnit: 3500 });
+    await storage.createInventoryItem({ name: "ביצים", unit: "יח'", quantity: 48, minQuantity: 24, category: "ביצים", costPerUnit: 120 });
+  }
+
+  // Seed existing tasks
   const existingTasks = await storage.getTasks();
   if (existingTasks.length === 0) {
     await storage.createTask({ title: "לקצוץ ירקות לסלט", description: "עגבניות, מלפפונים, בצל וגמבה דק דק", status: "new", priority: "high", category: "prep", timeEstimate: 15 });
-    await storage.createTask({ title: "להכין רוטב סודי", description: "מיונז, חרדל וקצת שום מרוסק", status: "in_progress", priority: "crazy", category: "cook", timeEstimate: 5, startedAt: new Date() });
+    const t2 = await storage.createTask({ title: "להכין רוטב סודי", description: "מיונז, חרדל וקצת שום מרוסק", status: "in_progress", priority: "crazy", category: "cook", timeEstimate: 5 });
+    await storage.updateTask(t2.id, { startedAt: new Date() });
     await storage.createTask({ title: "לשטוף את הסירים הגדולים", description: "לא לשכוח את הסיר של האורז ואת המחבת", status: "new", priority: "medium", category: "clean", timeEstimate: 20 });
-    await storage.createTask({ title: "להכין בצק לפיצה", description: "לישה של 10 דקות לפחות", status: "done", priority: "high", category: "cook", timeEstimate: 30, startedAt: new Date(Date.now() - 3600000), completedAt: new Date() });
+    const t4 = await storage.createTask({ title: "להכין בצק לפיצה", description: "לישה של 10 דקות לפחות", status: "done", priority: "high", category: "cook", timeEstimate: 30 });
+    await storage.updateTask(t4.id, { startedAt: new Date(Date.now() - 3600000), completedAt: new Date() });
   }
 }

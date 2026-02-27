@@ -69,6 +69,26 @@ export function useWebSocket() {
           case "order_deleted":
             qc.invalidateQueries({ queryKey: ["/api/orders"] });
             break;
+          case "menu_updated":
+            qc.invalidateQueries({ queryKey: ["/api/menu/categories"] });
+            qc.invalidateQueries({ queryKey: ["/api/menu/items"] });
+            break;
+          case "inventory_updated":
+            qc.invalidateQueries({ queryKey: ["/api/inventory"] });
+            qc.invalidateQueries({ queryKey: ["/api/inventory/transactions"] });
+            break;
+          case "shifts_updated":
+            qc.invalidateQueries({ queryKey: ["/api/shifts"] });
+            break;
+          case "attendance_updated":
+            qc.invalidateQueries({ queryKey: ["/api/attendance"] });
+            break;
+          case "pos_updated":
+            qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
+            break;
+          case "maintenance_updated":
+            qc.invalidateQueries({ queryKey: ["/api/maintenance"] });
+            break;
         }
       } catch (_) {}
     };

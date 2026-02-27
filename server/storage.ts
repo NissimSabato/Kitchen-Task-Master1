@@ -2,6 +2,8 @@ import { db } from "./db";
 import {
   tasks, users, messages, notifications, activityLogs, taskTemplates, orders, orderItems,
   scheduledAnnouncements, accessCodes, adminSettings, workerPermissions,
+  menuCategories, menuItems, suppliers, inventory, inventoryTransactions,
+  shifts, attendance, posOrders, maintenanceLogs,
   type Task, type InsertTask, type User, type UpsertUser,
   type Message, type InsertMessage, type Notification, type InsertNotification,
   type ActivityLog, type InsertActivityLog,
@@ -10,6 +12,15 @@ import {
   type ScheduledAnnouncement, type InsertAnnouncement,
   type AccessCode, type InsertAccessCode,
   type AdminSetting, type WorkerPermission,
+  type MenuCategory, type InsertMenuCategory,
+  type MenuItem, type InsertMenuItem,
+  type Supplier, type InsertSupplier,
+  type InventoryItem, type InsertInventoryItem,
+  type InventoryTransaction, type InsertInventoryTransaction,
+  type Shift, type InsertShift,
+  type Attendance, type InsertAttendance,
+  type PosOrder, type InsertPosOrder,
+  type MaintenanceLog, type InsertMaintenanceLog,
 } from "@shared/schema";
 import { eq, and, or, desc, lte, isNull } from "drizzle-orm";
 
@@ -82,6 +93,59 @@ export interface IStorage {
   getWorkerPermissions(userId: string): Promise<string[]>;
   setWorkerPermissions(userId: string, pages: string[]): Promise<void>;
   getAllWorkerPermissions(): Promise<WorkerPermission[]>;
+
+  // Menu Categories
+  getMenuCategories(): Promise<MenuCategory[]>;
+  createMenuCategory(cat: InsertMenuCategory): Promise<MenuCategory>;
+  updateMenuCategory(id: number, updates: Partial<InsertMenuCategory>): Promise<MenuCategory>;
+  deleteMenuCategory(id: number): Promise<void>;
+
+  // Menu Items
+  getMenuItems(categoryId?: number): Promise<MenuItem[]>;
+  getMenuItem(id: number): Promise<MenuItem | undefined>;
+  createMenuItem(item: InsertMenuItem): Promise<MenuItem>;
+  updateMenuItem(id: number, updates: Partial<MenuItem>): Promise<MenuItem>;
+  deleteMenuItem(id: number): Promise<void>;
+
+  // Suppliers
+  getSuppliers(): Promise<Supplier[]>;
+  createSupplier(s: InsertSupplier): Promise<Supplier>;
+  updateSupplier(id: number, updates: Partial<InsertSupplier>): Promise<Supplier>;
+  deleteSupplier(id: number): Promise<void>;
+
+  // Inventory
+  getInventory(): Promise<InventoryItem[]>;
+  getInventoryItem(id: number): Promise<InventoryItem | undefined>;
+  createInventoryItem(item: InsertInventoryItem): Promise<InventoryItem>;
+  updateInventoryItem(id: number, updates: Partial<InventoryItem>): Promise<InventoryItem>;
+  deleteInventoryItem(id: number): Promise<void>;
+  getInventoryTransactions(inventoryId?: number): Promise<InventoryTransaction[]>;
+  createInventoryTransaction(tx: InsertInventoryTransaction): Promise<InventoryTransaction>;
+
+  // Shifts
+  getShifts(startDate?: string, endDate?: string): Promise<Shift[]>;
+  createShift(shift: InsertShift): Promise<Shift>;
+  updateShift(id: number, updates: Partial<InsertShift>): Promise<Shift>;
+  deleteShift(id: number): Promise<void>;
+
+  // Attendance
+  getAttendance(userId?: string, date?: string): Promise<Attendance[]>;
+  clockIn(userId: string, date: string): Promise<Attendance>;
+  clockOut(id: number): Promise<Attendance>;
+  createAttendance(a: InsertAttendance): Promise<Attendance>;
+
+  // POS Orders
+  getPosOrders(): Promise<PosOrder[]>;
+  getPosOrder(id: number): Promise<PosOrder | undefined>;
+  createPosOrder(order: InsertPosOrder): Promise<PosOrder>;
+  updatePosOrder(id: number, updates: Partial<PosOrder>): Promise<PosOrder>;
+  deletePosOrder(id: number): Promise<void>;
+
+  // Maintenance Logs
+  getMaintenanceLogs(): Promise<MaintenanceLog[]>;
+  createMaintenanceLog(log: InsertMaintenanceLog): Promise<MaintenanceLog>;
+  updateMaintenanceLog(id: number, updates: Partial<MaintenanceLog>): Promise<MaintenanceLog>;
+  deleteMaintenanceLog(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -276,10 +340,7 @@ export class DatabaseStorage implements IStorage {
   async getPendingAnnouncements(): Promise<ScheduledAnnouncement[]> {
     const now = new Date();
     return await db.select().from(scheduledAnnouncements).where(
-      and(
-        isNull(scheduledAnnouncements.sentAt),
-        lte(scheduledAnnouncements.scheduledAt, now)
-      )
+      and(isNull(scheduledAnnouncements.sentAt), lte(scheduledAnnouncements.scheduledAt, now))
     );
   }
 
@@ -304,8 +365,8 @@ export class DatabaseStorage implements IStorage {
   async useAccessCode(code: string, userId: string): Promise<AccessCode | null> {
     const [found] = await db.select().from(accessCodes).where(eq(accessCodes.code, code));
     if (!found) return null;
-    if (found.usedAt) return null; // already used
-    if (found.expiresAt && new Date() > found.expiresAt) return null; // expired
+    if (found.usedAt) return null;
+    if (found.expiresAt && new Date() > found.expiresAt) return null;
     await db.update(accessCodes).set({ usedAt: new Date(), usedBy: userId }).where(eq(accessCodes.id, found.id));
     return found;
   }
@@ -338,6 +399,205 @@ export class DatabaseStorage implements IStorage {
 
   async getAllWorkerPermissions(): Promise<WorkerPermission[]> {
     return db.select().from(workerPermissions);
+  }
+
+  // ===== Menu Categories =====
+  async getMenuCategories(): Promise<MenuCategory[]> {
+    return await db.select().from(menuCategories).orderBy(menuCategories.sortOrder);
+  }
+
+  async createMenuCategory(cat: InsertMenuCategory): Promise<MenuCategory> {
+    const [c] = await db.insert(menuCategories).values(cat).returning();
+    return c;
+  }
+
+  async updateMenuCategory(id: number, updates: Partial<InsertMenuCategory>): Promise<MenuCategory> {
+    const [c] = await db.update(menuCategories).set(updates).where(eq(menuCategories.id, id)).returning();
+    return c;
+  }
+
+  async deleteMenuCategory(id: number): Promise<void> {
+    await db.delete(menuCategories).where(eq(menuCategories.id, id));
+  }
+
+  // ===== Menu Items =====
+  async getMenuItems(categoryId?: number): Promise<MenuItem[]> {
+    if (categoryId !== undefined) {
+      return await db.select().from(menuItems).where(eq(menuItems.categoryId, categoryId)).orderBy(menuItems.sortOrder);
+    }
+    return await db.select().from(menuItems).orderBy(menuItems.categoryId, menuItems.sortOrder);
+  }
+
+  async getMenuItem(id: number): Promise<MenuItem | undefined> {
+    const [item] = await db.select().from(menuItems).where(eq(menuItems.id, id));
+    return item;
+  }
+
+  async createMenuItem(item: InsertMenuItem): Promise<MenuItem> {
+    const [mi] = await db.insert(menuItems).values(item).returning();
+    return mi;
+  }
+
+  async updateMenuItem(id: number, updates: Partial<MenuItem>): Promise<MenuItem> {
+    const [mi] = await db.update(menuItems).set({ ...updates, updatedAt: new Date() }).where(eq(menuItems.id, id)).returning();
+    return mi;
+  }
+
+  async deleteMenuItem(id: number): Promise<void> {
+    await db.delete(menuItems).where(eq(menuItems.id, id));
+  }
+
+  // ===== Suppliers =====
+  async getSuppliers(): Promise<Supplier[]> {
+    return await db.select().from(suppliers).orderBy(suppliers.name);
+  }
+
+  async createSupplier(s: InsertSupplier): Promise<Supplier> {
+    const [sup] = await db.insert(suppliers).values(s).returning();
+    return sup;
+  }
+
+  async updateSupplier(id: number, updates: Partial<InsertSupplier>): Promise<Supplier> {
+    const [sup] = await db.update(suppliers).set(updates).where(eq(suppliers.id, id)).returning();
+    return sup;
+  }
+
+  async deleteSupplier(id: number): Promise<void> {
+    await db.delete(suppliers).where(eq(suppliers.id, id));
+  }
+
+  // ===== Inventory =====
+  async getInventory(): Promise<InventoryItem[]> {
+    return await db.select().from(inventory).orderBy(inventory.name);
+  }
+
+  async getInventoryItem(id: number): Promise<InventoryItem | undefined> {
+    const [item] = await db.select().from(inventory).where(eq(inventory.id, id));
+    return item;
+  }
+
+  async createInventoryItem(item: InsertInventoryItem): Promise<InventoryItem> {
+    const [inv] = await db.insert(inventory).values(item).returning();
+    return inv;
+  }
+
+  async updateInventoryItem(id: number, updates: Partial<InventoryItem>): Promise<InventoryItem> {
+    const [inv] = await db.update(inventory).set({ ...updates, updatedAt: new Date() }).where(eq(inventory.id, id)).returning();
+    return inv;
+  }
+
+  async deleteInventoryItem(id: number): Promise<void> {
+    await db.delete(inventory).where(eq(inventory.id, id));
+  }
+
+  async getInventoryTransactions(inventoryId?: number): Promise<InventoryTransaction[]> {
+    if (inventoryId !== undefined) {
+      return await db.select().from(inventoryTransactions)
+        .where(eq(inventoryTransactions.inventoryId, inventoryId))
+        .orderBy(desc(inventoryTransactions.createdAt))
+        .limit(100);
+    }
+    return await db.select().from(inventoryTransactions).orderBy(desc(inventoryTransactions.createdAt)).limit(200);
+  }
+
+  async createInventoryTransaction(tx: InsertInventoryTransaction): Promise<InventoryTransaction> {
+    const [t] = await db.insert(inventoryTransactions).values(tx).returning();
+    // Update inventory quantity
+    const item = await this.getInventoryItem(tx.inventoryId);
+    if (item) {
+      const delta = tx.type === "in" ? tx.quantity : tx.type === "out" ? -tx.quantity : tx.quantity - item.quantity;
+      const newQty = tx.type === "adjustment" ? tx.quantity : item.quantity + delta;
+      await this.updateInventoryItem(tx.inventoryId, { quantity: Math.max(0, newQty) });
+    }
+    return t;
+  }
+
+  // ===== Shifts =====
+  async getShifts(startDate?: string, endDate?: string): Promise<Shift[]> {
+    return await db.select().from(shifts).orderBy(shifts.date, shifts.startTime);
+  }
+
+  async createShift(shift: InsertShift): Promise<Shift> {
+    const [s] = await db.insert(shifts).values(shift).returning();
+    return s;
+  }
+
+  async updateShift(id: number, updates: Partial<InsertShift>): Promise<Shift> {
+    const [s] = await db.update(shifts).set(updates).where(eq(shifts.id, id)).returning();
+    return s;
+  }
+
+  async deleteShift(id: number): Promise<void> {
+    await db.delete(shifts).where(eq(shifts.id, id));
+  }
+
+  // ===== Attendance =====
+  async getAttendance(userId?: string, date?: string): Promise<Attendance[]> {
+    if (userId && date) {
+      return await db.select().from(attendance).where(and(eq(attendance.userId, userId), eq(attendance.date, date)));
+    }
+    if (userId) {
+      return await db.select().from(attendance).where(eq(attendance.userId, userId)).orderBy(desc(attendance.date));
+    }
+    return await db.select().from(attendance).orderBy(desc(attendance.date)).limit(200);
+  }
+
+  async clockIn(userId: string, date: string): Promise<Attendance> {
+    const [a] = await db.insert(attendance).values({ userId, date, clockIn: new Date() }).returning();
+    return a;
+  }
+
+  async clockOut(id: number): Promise<Attendance> {
+    const [a] = await db.update(attendance).set({ clockOut: new Date() }).where(eq(attendance.id, id)).returning();
+    return a;
+  }
+
+  async createAttendance(a: InsertAttendance): Promise<Attendance> {
+    const [att] = await db.insert(attendance).values(a).returning();
+    return att;
+  }
+
+  // ===== POS Orders =====
+  async getPosOrders(): Promise<PosOrder[]> {
+    return await db.select().from(posOrders).orderBy(desc(posOrders.createdAt));
+  }
+
+  async getPosOrder(id: number): Promise<PosOrder | undefined> {
+    const [o] = await db.select().from(posOrders).where(eq(posOrders.id, id));
+    return o;
+  }
+
+  async createPosOrder(order: InsertPosOrder): Promise<PosOrder> {
+    const [o] = await db.insert(posOrders).values(order).returning();
+    return o;
+  }
+
+  async updatePosOrder(id: number, updates: Partial<PosOrder>): Promise<PosOrder> {
+    const [o] = await db.update(posOrders).set(updates).where(eq(posOrders.id, id)).returning();
+    return o;
+  }
+
+  async deletePosOrder(id: number): Promise<void> {
+    await db.delete(posOrders).where(eq(posOrders.id, id));
+  }
+
+  // ===== Maintenance Logs =====
+  async getMaintenanceLogs(): Promise<MaintenanceLog[]> {
+    return await db.select().from(maintenanceLogs).orderBy(desc(maintenanceLogs.createdAt));
+  }
+
+  async createMaintenanceLog(log: InsertMaintenanceLog): Promise<MaintenanceLog> {
+    const [l] = await db.insert(maintenanceLogs).values(log).returning();
+    return l;
+  }
+
+  async updateMaintenanceLog(id: number, updates: Partial<MaintenanceLog>): Promise<MaintenanceLog> {
+    const [l] = await db.update(maintenanceLogs).set(updates).where(eq(maintenanceLogs.id, id)).returning();
+    return l;
+  }
+
+  async deleteMaintenanceLog(id: number): Promise<void> {
+    await db.delete(maintenanceLogs).where(eq(maintenanceLogs.id, id));
   }
 }
 
