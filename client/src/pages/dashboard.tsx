@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useTasks, useCreateTask, useUpdateTask, useDeleteTask } from "@/hooks/use-tasks";
 import { useTemplates, useCreateTemplate, useDeleteTemplate } from "@/hooks/use-templates";
 import { useAuth } from "@/hooks/use-auth";
@@ -18,18 +18,12 @@ import { useForm } from "react-hook-form";
 import confetti from "canvas-confetti";
 import {
   Flame, CheckCircle2, Clock, Trash2, PlusCircle, Play,
-  ChefHat, Zap, Utensils, AlertTriangle, Timer, BookTemplate,
-  Star, Filter, X, Save
+  ChefHat, Zap, Utensils, Timer, BookTemplate,
+  Star, Filter, X, Save, ChevronDown, ChevronUp
 } from "lucide-react";
 import type { Task, TaskTemplate } from "@shared/schema";
 
 type Status = "new" | "in_progress" | "done";
-
-const STATUS_CONFIG: Record<Status, { label: string; color: string; icon: any; colBg: string; colBorder: string }> = {
-  new:         { label: "משימות חדשות",  color: "text-slate-300",  icon: Clock,        colBg: "bg-slate-800/60",   colBorder: "border-slate-700" },
-  in_progress: { label: "על האש",        color: "text-orange-400",  icon: Flame,        colBg: "bg-orange-950/40", colBorder: "border-orange-800" },
-  done:        { label: "הוגש!",         color: "text-emerald-400", icon: CheckCircle2, colBg: "bg-emerald-950/40", colBorder: "border-emerald-800" },
-};
 
 const PRIORITY_CONFIG: Record<string, { label: string; color: string }> = {
   low:    { label: "נמוכה",    color: "bg-slate-700 text-slate-200" },
@@ -54,19 +48,15 @@ const CATEGORY_FILTERS = [
 ];
 
 const STATION_CONFIG = [
-  { value: "all", label: "הכל", icon: Utensils },
-  { value: "hot", label: "מטבח חם", icon: Flame },
-  { value: "cold", label: "סלטים", icon: Utensils }, // Using Utensils for salads as 🥗 isn't in lucide-react easily or just pick one
-  { value: "bar", label: "בר", icon: Zap }, // Wine icon would be better if imported
-  { value: "dessert", label: "קינוחים", icon: Star },
+  { value: "all",     label: "הכל",      emoji: "🍽️" },
+  { value: "hot",     label: "מטבח חם",  emoji: "🔥" },
+  { value: "cold",    label: "סלטים",    emoji: "🥗" },
+  { value: "bar",     label: "בר",        emoji: "🍷" },
+  { value: "dessert", label: "קינוחים",   emoji: "🍰" },
 ];
 
-const STATION_ICONS: Record<string, any> = {
-  hot: Flame,
-  cold: Utensils,
-  bar: Zap,
-  dessert: Star,
-  unknown: ChefHat,
+const STATION_EMOJI: Record<string, string> = {
+  hot: "🔥", cold: "🥗", bar: "🍷", dessert: "🍰",
 };
 
 function ElapsedTimer({ startedAt }: { startedAt: Date | string | null }) {
@@ -87,19 +77,30 @@ function ElapsedTimer({ startedAt }: { startedAt: Date | string | null }) {
 
   if (!elapsed) return null;
   return (
-    <span className="flex items-center gap-1 text-xs text-orange-400 timer-live font-mono">
+    <span className="flex items-center gap-1 text-xs text-orange-400 font-mono">
       <Timer className="w-3 h-3" /> {elapsed}
     </span>
   );
 }
 
-function TaskCard({ task, onEdit, station }: { task: Task; onEdit: (t: Task) => void; station?: string }) {
+function TaskCard({
+  task,
+  onEdit,
+  stationEmoji,
+}: {
+  task: Task;
+  onEdit: (t: Task) => void;
+  stationEmoji?: string;
+}) {
   const updateTask = useUpdateTask();
   const deleteTask = useDeleteTask();
   const { toast } = useToast();
 
   const priorityCfg = PRIORITY_CONFIG[task.priority] ?? PRIORITY_CONFIG.medium;
   const isCrazy = task.priority === "crazy";
+  const isNew       = task.status === "new";
+  const isProgress  = task.status === "in_progress";
+  const isDone      = task.status === "done";
 
   const handleStart = () => {
     updateTask.mutate({ id: task.id, status: "in_progress" } as any);
@@ -116,31 +117,48 @@ function TaskCard({ task, onEdit, station }: { task: Task; onEdit: (t: Task) => 
 
   const handleUndo = () => updateTask.mutate({ id: task.id, status: "new" } as any);
 
-  const StationIcon = STATION_ICONS[station || "unknown"] || STATION_ICONS.unknown;
+  const cardBorder = isDone
+    ? "border-emerald-800/50"
+    : isProgress
+      ? "border-orange-600 ring-1 ring-orange-600/30"
+      : "border-card-border";
+
+  const cardBg = isDone
+    ? "bg-emerald-950/20"
+    : isProgress
+      ? "bg-orange-950/30"
+      : "";
 
   return (
     <Card
-      className={`border transition-all ${
-        task.status === "in_progress" ? "border-orange-700 task-in-progress" : "border-card-border"
-      } ${isCrazy ? "crazy-priority" : ""} overflow-hidden`}
+      className={`border transition-all duration-300 ${cardBorder} ${cardBg} ${isCrazy ? "crazy-priority" : ""} overflow-hidden ${isDone ? "opacity-60" : ""}`}
       data-testid={`task-card-${task.id}`}
     >
-      {/* Card body - clickable for edit */}
       <div className="p-3 cursor-pointer hover:bg-muted/20 transition-colors" onClick={() => onEdit(task)}>
         <div className="flex items-start justify-between gap-2 mb-1.5">
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            <div className="shrink-0 w-6 h-6 rounded-md bg-muted flex items-center justify-center">
-              <StationIcon className="w-3.5 h-3.5 text-muted-foreground" />
+            {stationEmoji && (
+              <span className="text-base shrink-0">{stationEmoji}</span>
+            )}
+            <div className="min-w-0">
+              <h3 className={`font-bold text-foreground text-sm leading-tight line-clamp-2 ${isDone ? "line-through text-muted-foreground" : ""}`}>
+                {task.title}
+              </h3>
             </div>
-            <h3 className="font-bold text-foreground text-base leading-tight line-clamp-2">{task.title}</h3>
           </div>
-          <button
-            className="text-muted-foreground shrink-0 p-1 hover:text-destructive transition-colors"
-            onClick={(e) => { e.stopPropagation(); deleteTask.mutate(task.id); }}
-            data-testid={`button-delete-task-${task.id}`}
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {isProgress && (
+              <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+            )}
+            {isDone && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+            <button
+              className="text-muted-foreground p-1 hover:text-destructive transition-colors"
+              onClick={(e) => { e.stopPropagation(); deleteTask.mutate(task.id); }}
+              data-testid={`button-delete-task-${task.id}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {task.description && (
@@ -160,36 +178,35 @@ function TaskCard({ task, onEdit, station }: { task: Task; onEdit: (t: Task) => 
               <Clock className="w-3 h-3" /> {task.timeEstimate}′
             </span>
           )}
-          {task.status === "in_progress" && <ElapsedTimer startedAt={task.startedAt} />}
+          {isProgress && <ElapsedTimer startedAt={task.startedAt} />}
         </div>
       </div>
 
-      {/* Big action button at bottom */}
       <div onClick={(e) => e.stopPropagation()}>
-        {task.status === "new" && (
+        {isNew && (
           <button
-            className="w-full h-11 flex items-center justify-center gap-2 bg-orange-900/40 hover:bg-orange-700 border-t border-orange-800 text-orange-300 hover:text-white font-bold text-sm transition-all active:scale-95"
+            className="w-full h-10 flex items-center justify-center gap-2 bg-orange-900/40 hover:bg-orange-700 border-t border-orange-800/60 text-orange-300 hover:text-white font-bold text-sm transition-all active:scale-95"
             onClick={handleStart}
             data-testid={`button-start-${task.id}`}
           >
             <Play className="w-4 h-4 fill-current" /> התחל עכשיו
           </button>
         )}
-        {task.status === "in_progress" && (
+        {isProgress && (
           <button
-            className="w-full h-12 flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-600 border-t border-emerald-600 text-white font-bold text-base transition-all active:scale-95"
+            className="w-full h-11 flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-600 border-t border-emerald-600 text-white font-bold text-base transition-all active:scale-95"
             onClick={handleDone}
             data-testid={`button-done-${task.id}`}
           >
-            <CheckCircle2 className="w-5 h-5" /> סיים! ✓
+            <CheckCircle2 className="w-5 h-5" /> הוגש ✓
           </button>
         )}
-        {task.status === "done" && (
+        {isDone && (
           <button
-            className="w-full h-9 flex items-center justify-center gap-1 bg-muted/30 hover:bg-muted border-t border-border text-muted-foreground hover:text-foreground text-xs font-medium transition-all"
+            className="w-full h-8 flex items-center justify-center gap-1 bg-muted/20 hover:bg-muted border-t border-border text-muted-foreground hover:text-foreground text-xs font-medium transition-all"
             onClick={handleUndo}
           >
-            בטל ← החזר
+            ← החזר
           </button>
         )}
       </div>
@@ -207,9 +224,7 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
   const { toast } = useToast();
 
   const { register, handleSubmit, reset, setValue, watch } = useForm({
-    defaultValues: {
-      title: "", description: "", priority: "medium", category: "prep", timeEstimate: "",
-    },
+    defaultValues: { title: "", description: "", priority: "medium", category: "prep", timeEstimate: "" },
   });
 
   useEffect(() => {
@@ -222,26 +237,14 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
   }, [task, open, reset]);
 
   const applyTemplate = (tmpl: TaskTemplate) => {
-    reset({
-      title: tmpl.title,
-      description: tmpl.description ?? "",
-      priority: tmpl.priority,
-      category: tmpl.category,
-      timeEstimate: tmpl.timeEstimate ? String(tmpl.timeEstimate) : "",
-    });
+    reset({ title: tmpl.title, description: tmpl.description ?? "", priority: tmpl.priority, category: tmpl.category, timeEstimate: tmpl.timeEstimate ? String(tmpl.timeEstimate) : "" });
     setShowTemplates(false);
   };
 
   const saveAsTemplate = () => {
     const values = watch();
     if (!values.title) return;
-    createTemplate.mutate({
-      title: values.title,
-      description: values.description || undefined,
-      priority: values.priority,
-      category: values.category,
-      timeEstimate: values.timeEstimate ? Number(values.timeEstimate) : undefined,
-    } as any, {
+    createTemplate.mutate({ title: values.title, description: values.description || undefined, priority: values.priority, category: values.category, timeEstimate: values.timeEstimate ? Number(values.timeEstimate) : undefined } as any, {
       onSuccess: () => toast({ title: "תבנית נשמרה!" }),
     });
   };
@@ -261,41 +264,24 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
         <DialogHeader>
           <DialogTitle>{task ? "עריכת משימה" : "משימה חדשה"}</DialogTitle>
         </DialogHeader>
-
-        {/* Templates section */}
         {!task && (
           <div className="mb-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full border-dashed border-primary/40 text-primary/80 hover:bg-primary/10"
-              onClick={() => setShowTemplates(!showTemplates)}
-              data-testid="button-show-templates"
-            >
+            <Button type="button" variant="outline" size="sm" className="w-full border-dashed border-primary/40 text-primary/80 hover:bg-primary/10" onClick={() => setShowTemplates(!showTemplates)} data-testid="button-show-templates">
               <Star className="w-3.5 h-3.5 ml-1" />
               {showTemplates ? "סגור תבניות" : "בחר מתבנית"}
             </Button>
             {showTemplates && (
               <div className="mt-2 border border-border rounded-lg overflow-hidden">
                 {!templates?.length ? (
-                  <p className="p-3 text-sm text-muted-foreground text-center">אין תבניות עדיין. שמור משימה כתבנית</p>
+                  <p className="p-3 text-sm text-muted-foreground text-center">אין תבניות עדיין</p>
                 ) : (
                   templates.map((tmpl) => (
                     <div key={tmpl.id} className="flex items-center gap-2 p-2 hover:bg-muted/40 border-b border-border/50 last:border-0">
-                      <button
-                        className="flex-1 text-right text-sm font-medium text-foreground"
-                        onClick={() => applyTemplate(tmpl)}
-                        data-testid={`button-template-${tmpl.id}`}
-                      >
+                      <button className="flex-1 text-right text-sm font-medium text-foreground" onClick={() => applyTemplate(tmpl)} data-testid={`button-template-${tmpl.id}`}>
                         {tmpl.title}
-                        <span className="text-xs text-muted-foreground mr-2">
-                          {CATEGORY_CONFIG[tmpl.category]} · {PRIORITY_CONFIG[tmpl.priority]?.label}
-                        </span>
+                        <span className="text-xs text-muted-foreground mr-2">{CATEGORY_CONFIG[tmpl.category]} · {PRIORITY_CONFIG[tmpl.priority]?.label}</span>
                       </button>
-                      <button onClick={() => deleteTemplate.mutate(tmpl.id)}>
-                        <X className="w-3.5 h-3.5 text-muted-foreground hover:text-destructive" />
-                      </button>
+                      <button onClick={() => deleteTemplate.mutate(tmpl.id)}><X className="w-3.5 h-3.5 text-muted-foreground hover:text-destructive" /></button>
                     </div>
                   ))
                 )}
@@ -303,7 +289,6 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
             )}
           </div>
         )}
-
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
             <Label>כותרת *</Label>
@@ -317,9 +302,7 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
             <div>
               <Label>עדיפות</Label>
               <Select defaultValue={watch("priority")} onValueChange={(v) => setValue("priority", v)}>
-                <SelectTrigger className="bg-background border-input mt-1" data-testid="select-priority">
-                  <SelectValue />
-                </SelectTrigger>
+                <SelectTrigger className="bg-background border-input mt-1" data-testid="select-priority"><SelectValue /></SelectTrigger>
                 <SelectContent className="bg-popover border-popover-border">
                   <SelectItem value="low">נמוכה</SelectItem>
                   <SelectItem value="medium">בינונית</SelectItem>
@@ -331,9 +314,7 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
             <div>
               <Label>קטגוריה</Label>
               <Select defaultValue={watch("category")} onValueChange={(v) => setValue("category", v)}>
-                <SelectTrigger className="bg-background border-input mt-1" data-testid="select-category">
-                  <SelectValue />
-                </SelectTrigger>
+                <SelectTrigger className="bg-background border-input mt-1" data-testid="select-category"><SelectValue /></SelectTrigger>
                 <SelectContent className="bg-popover border-popover-border">
                   <SelectItem value="prep">הכנות</SelectItem>
                   <SelectItem value="cook">בישול</SelectItem>
@@ -372,72 +353,79 @@ export default function Dashboard() {
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [stationFilter, setStationFilter] = useState("all");
-
-  const columns: Status[] = ["new", "in_progress", "done"];
+  const [showDone, setShowDone] = useState(false);
 
   const stationMap = useMemo(() => {
     const map = new Map<string, string>();
-    menuItems?.forEach(item => {
-      map.set(item.name, item.station);
-    });
+    menuItems?.forEach(item => map.set(item.name, item.station));
     return map;
   }, [menuItems]);
 
-  const getTaskStation = (title: string) => {
-    // title format is "dishName x2 — שולחן N"
-    const dishName = title.split(/ x| —/)[0].trim();
+  const getTaskStation = useCallback((title: string) => {
+    const dishName = title.split(/ x\d| —/)[0].trim();
     return stationMap.get(dishName);
-  };
+  }, [stationMap]);
 
   if (isLoading) {
     return (
       <div className="p-6 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="space-y-3">
-              <Skeleton className="h-8 w-36" />
-              {[1, 2, 3].map((j) => <Skeleton key={j} className="h-32 w-full rounded-xl" />)}
-            </div>
-          ))}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+          {[1,2,3,4].map(i => <Skeleton key={i} className="h-20 rounded-xl" />)}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {[1,2,3,4,5,6].map(i => <Skeleton key={i} className="h-36 rounded-xl" />)}
         </div>
       </div>
     );
   }
 
-  const filteredTasks = (tasks ?? []).filter((t) => {
+  const allTasks = tasks ?? [];
+
+  const filteredTasks = allTasks.filter((t) => {
     const catMatch = categoryFilter === "all" || t.category === categoryFilter;
     if (!catMatch) return false;
-
     if (stationFilter === "all") return true;
     const taskStation = getTaskStation(t.title);
-    if (!taskStation) return stationFilter === "hot"; // default to hot
+    if (!taskStation) return stationFilter === "hot";
     return taskStation === stationFilter;
   });
 
-  const grouped = columns.reduce((acc, s) => {
-    acc[s] = filteredTasks.filter((t) => t.status === s);
-    return acc;
-  }, {} as Record<Status, Task[]>);
+  const activeTasks = filteredTasks
+    .filter(t => t.status !== "done")
+    .sort((a, b) => {
+      if (a.status === "in_progress" && b.status !== "in_progress") return -1;
+      if (b.status === "in_progress" && a.status !== "in_progress") return 1;
+      return new Date(a.createdAt!).getTime() - new Date(b.createdAt!).getTime();
+    });
+
+  const doneTasks = filteredTasks
+    .filter(t => t.status === "done")
+    .sort((a, b) => new Date(b.completedAt ?? b.createdAt!).getTime() - new Date(a.completedAt ?? a.createdAt!).getTime());
 
   const getStationCount = (station: string) => {
-    return (tasks ?? []).filter(t => {
-      const taskStation = getTaskStation(t.title);
+    return allTasks.filter(t => {
+      if (t.status === "done") return false;
       if (station === "all") return true;
+      const taskStation = getTaskStation(t.title);
       if (!taskStation) return station === "hot";
       return taskStation === station;
     }).length;
   };
 
+  const newCount      = allTasks.filter(t => t.status === "new").length;
+  const progressCount = allTasks.filter(t => t.status === "in_progress").length;
+  const doneCount     = allTasks.filter(t => t.status === "done").length;
+
   return (
     <div className="p-3 sm:p-4 lg:p-6 h-full overflow-auto" dir="rtl">
       {/* Header */}
-      <div className="flex items-center justify-between mb-4 sm:mb-6 gap-2">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0">
-            <Utensils className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
+      <div className="flex items-center justify-between mb-4 gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0">
+            <Utensils className="w-4 h-4 text-primary" />
           </div>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-black text-foreground">לוח המטבח</h1>
+          <div>
+            <h1 className="text-lg font-black text-foreground">לוח משימות</h1>
             <p className="text-xs text-muted-foreground hidden sm:block">סרוויס בזמן אמת</p>
           </div>
         </div>
@@ -448,40 +436,41 @@ export default function Dashboard() {
         </Button>
       </div>
 
-      {/* Stats bar */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4 sm:mb-6">
-        {columns.map((s) => {
-          const cfg = STATUS_CONFIG[s];
-          const count = (tasks ?? []).filter(t => t.status === s).length;
-          return (
-            <Card key={s} className="p-2.5 sm:p-3 bg-card border-card-border text-center">
-              <div className={`text-xl sm:text-2xl font-black ${cfg.color}`}>{count}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{cfg.label}</div>
-            </Card>
-          );
-        })}
+      {/* Stats */}
+      <div className="grid grid-cols-3 gap-2 mb-4">
+        <Card className="p-2.5 bg-card border-card-border text-center">
+          <div className="text-2xl font-black text-slate-300">{newCount}</div>
+          <div className="text-xs text-muted-foreground">ממתינות</div>
+        </Card>
+        <Card className="p-2.5 bg-orange-950/40 border-orange-800/60 text-center">
+          <div className="text-2xl font-black text-orange-400">{progressCount}</div>
+          <div className="text-xs text-muted-foreground">בעבודה 🔥</div>
+        </Card>
+        <Card className="p-2.5 bg-emerald-950/30 border-emerald-800/40 text-center">
+          <div className="text-2xl font-black text-emerald-400">{doneCount}</div>
+          <div className="text-xs text-muted-foreground">הוגש ✓</div>
+        </Card>
       </div>
 
-      {/* Station Filter Bar */}
-      <div className="flex gap-2 mb-4 overflow-x-auto pb-1 no-scrollbar">
+      {/* Station Filter */}
+      <div className="flex gap-2 mb-3 overflow-x-auto pb-1 no-scrollbar">
         {STATION_CONFIG.map((s) => {
           const active = stationFilter === s.value;
-          const Icon = s.icon;
-          const count = getStationCount(s.value);
+          const count  = getStationCount(s.value);
           return (
             <button
               key={s.value}
               onClick={() => setStationFilter(s.value)}
-              className={`shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all ${
+              className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
                 active
                   ? "bg-orange-600 text-white shadow-lg shadow-orange-900/20"
                   : "bg-slate-800/40 text-slate-400 border border-slate-700 hover:bg-slate-800"
               }`}
               data-testid={`station-filter-${s.value}`}
             >
-              <Icon className={`w-3.5 h-3.5 ${active ? "text-white" : "text-slate-500"}`} />
+              <span>{s.emoji}</span>
               {s.label}
-              <span className={`px-1.5 rounded-md ${active ? "bg-orange-500 text-orange-50" : "bg-slate-700 text-slate-300"}`}>
+              <span className={`px-1.5 rounded-md text-xs ${active ? "bg-orange-500 text-orange-50" : "bg-slate-700 text-slate-300"}`}>
                 {count}
               </span>
             </button>
@@ -490,10 +479,9 @@ export default function Dashboard() {
       </div>
 
       {/* Category Filter */}
-      <div className="flex gap-2 mb-4 overflow-x-auto pb-1 no-scrollbar border-t border-border/20 pt-4">
+      <div className="flex gap-2 mb-4 overflow-x-auto pb-1 no-scrollbar border-t border-border/20 pt-3">
         <div className="flex items-center gap-2 text-xs text-muted-foreground ml-2 shrink-0">
           <Filter className="w-3.5 h-3.5" />
-          <span>סוג:</span>
         </div>
         {CATEGORY_FILTERS.map((f) => (
           <button
@@ -511,45 +499,64 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {/* KDS Board */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 lg:gap-6">
-        {columns.map((status) => {
-          const cfg = STATUS_CONFIG[status];
-          const Icon = cfg.icon;
-          const colTasks = grouped[status];
-
-          return (
-            <div key={status} className={`rounded-2xl p-4 border ${cfg.colBg} ${cfg.colBorder}`}>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className={`font-bold flex items-center gap-2 ${cfg.color}`}>
-                  <Icon className="w-4 h-4" /> {cfg.label}
-                </h2>
-                <Badge variant="outline" className="border-border text-muted-foreground text-xs">
-                  {colTasks.length}
-                </Badge>
-              </div>
-              <div className="space-y-3 min-h-[200px]">
-                {colTasks.map((task) => (
-                  <TaskCard
-                    key={task.id}
-                    task={task}
-                    onEdit={(t) => { setEditingTask(t); setFormOpen(true); }}
-                    station={getTaskStation(task.title)}
-                  />
-                ))}
-                {colTasks.length === 0 && (
-                  <div className="h-32 flex flex-col items-center justify-center text-muted-foreground/40 text-sm">
-                    <ChefHat className="w-8 h-8 mb-2" />
-                    <span>ריק</span>
-                  </div>
-                )}
-              </div>
+      {/* Active Tasks — FLAT GRID (tasks stay in place, only color changes) */}
+      {activeTasks.length === 0 && doneTasks.length === 0 ? (
+        <div className="flex flex-col items-center justify-center h-48 gap-3 text-center">
+          <ChefHat className="w-12 h-12 text-muted-foreground/30" />
+          <p className="text-muted-foreground text-sm">אין משימות פעילות</p>
+          <Button size="sm" variant="outline" onClick={() => { setEditingTask(null); setFormOpen(true); }}>
+            <PlusCircle className="w-4 h-4 ml-1" /> הוסף משימה
+          </Button>
+        </div>
+      ) : (
+        <>
+          {activeTasks.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 mb-4">
+              {activeTasks.map((task) => (
+                <TaskCard
+                  key={task.id}
+                  task={task}
+                  onEdit={(t) => { setEditingTask(t); setFormOpen(true); }}
+                  stationEmoji={STATION_EMOJI[getTaskStation(task.title) ?? ""] ?? undefined}
+                />
+              ))}
             </div>
-          );
-        })}
-      </div>
+          )}
 
-      <TaskFormDialog open={formOpen} onClose={() => { setFormOpen(false); setEditingTask(null); }} task={editingTask} />
+          {/* Done section — collapsible */}
+          {doneTasks.length > 0 && (
+            <div className="border-t border-border/40 pt-3">
+              <button
+                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors mb-3 font-semibold"
+                onClick={() => setShowDone(!showDone)}
+                data-testid="button-toggle-done"
+              >
+                {showDone ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                הוגש ({doneTasks.length})
+              </button>
+              {showDone && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                  {doneTasks.map((task) => (
+                    <TaskCard
+                      key={task.id}
+                      task={task}
+                      onEdit={(t) => { setEditingTask(t); setFormOpen(true); }}
+                      stationEmoji={STATION_EMOJI[getTaskStation(task.title) ?? ""] ?? undefined}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      <TaskFormDialog
+        open={formOpen}
+        onClose={() => { setFormOpen(false); setEditingTask(null); }}
+        task={editingTask}
+      />
     </div>
   );
 }

@@ -1088,9 +1088,17 @@ function LogsTab({ users }: { users: User[] }) {
 // ─── Permissions Tab ───────────────────────────────────────────────────────
 
 const ALL_PAGES = [
-  { key: "dashboard", label: "לוח מטבח" },
-  { key: "orders",    label: "הזמנות" },
-  { key: "chat",      label: "צ'אט" },
+  { key: "dashboard",      label: "לוח משימות" },
+  { key: "kitchen-orders", label: "הזמנות מטבח" },
+  { key: "orders",         label: "הזמנות שולחן" },
+  { key: "waiter",         label: "מסך מלצר" },
+  { key: "pos",            label: "קופה" },
+  { key: "menu",           label: "תפריט" },
+  { key: "inventory",      label: "מלאי" },
+  { key: "shifts",         label: "משמרות" },
+  { key: "maintenance",    label: "תחזוקה" },
+  { key: "cameras",        label: "מצלמות" },
+  { key: "chat",           label: "צ'אט" },
 ];
 
 function PermissionsTab({ users }: { users: User[] }) {
@@ -1107,7 +1115,7 @@ function PermissionsTab({ users }: { users: User[] }) {
   );
 
   const getPages = (userId: string) =>
-    permsMap[userId] ?? ["dashboard", "orders", "chat"];
+    permsMap[userId] ?? ["dashboard", "kitchen-orders", "orders", "waiter", "chat"];
 
   const saveMutation = useMutation({
     mutationFn: ({ userId, pages }: { userId: string; pages: string[] }) =>
