@@ -1,29 +1,46 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, CheckCircle2, Flame, ChefHat, Utensils, Zap, Star, Timer } from "lucide-react";
+import {
+  Clock, CheckCircle2, Flame, ChefHat, Timer,
+  ArrowRight, ExternalLink, Zap
+} from "lucide-react";
 import type { Order, OrderItem, Task, MenuItem } from "@shared/schema";
 
 type OrderWithItems = Order & { items: OrderItem[] };
 
-const STATION_FILTERS = [
-  { value: "all",       label: "הכל (מנהל)",    emoji: "🍽️" },
-  { value: "hot",       label: "מטבח חם",       emoji: "🔥" },
-  { value: "cold",      label: "קר",            emoji: "❄️" },
-  { value: "tabun",     label: "טבון",          emoji: "🪵" },
-  { value: "salad_in",  label: "צקר פנימי",     emoji: "🥗" },
-  { value: "salad_out", label: "צקר חיצוני",    emoji: "🌿" },
+// ─── Station config ───────────────────────────────────────────────────────────
+
+const STATIONS = [
+  { value: "all",       label: "הכל — מנהל",    emoji: "🍽️", color: "from-slate-700 to-slate-800",    border: "border-slate-600",   text: "text-slate-100"  },
+  { value: "hot",       label: "מטבח חם",        emoji: "🔥", color: "from-red-950 to-orange-950",     border: "border-orange-700",  text: "text-orange-100" },
+  { value: "cold",      label: "קר",             emoji: "❄️", color: "from-sky-950 to-blue-950",       border: "border-sky-700",     text: "text-sky-100"    },
+  { value: "tabun",     label: "טבון",           emoji: "🪵", color: "from-amber-950 to-yellow-950",   border: "border-amber-700",   text: "text-amber-100"  },
+  { value: "salad_in",  label: "צקר פנימי",      emoji: "🥗", color: "from-green-950 to-emerald-950",  border: "border-green-700",   text: "text-green-100"  },
+  { value: "salad_out", label: "צקר חיצוני",     emoji: "🌿", color: "from-teal-950 to-cyan-950",      border: "border-teal-700",    text: "text-teal-100"   },
 ];
 
-const STATION_EMOJI: Record<string, string> = {
-  hot: "🔥", cold: "❄️", tabun: "🪵", salad_in: "🥗", salad_out: "🌿",
-};
+const STATION_MAP = Object.fromEntries(STATIONS.map(s => [s.value, s]));
 
 const COURSE_LABELS: Record<number, string> = { 1: "ר׳", 2: "ע׳", 3: "ק׳" };
-const COURSE_FULL: Record<number, string>   = { 1: "ראשונות", 2: "עיקריות", 3: "קינוחים" };
+const COURSE_FULL:   Record<number, string>  = { 1: "ראשונות", 2: "עיקריות", 3: "קינוחים" };
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function getParamStation(): string | null {
+  return new URLSearchParams(window.location.search).get("station");
+}
+
+function setParamStation(station: string | null) {
+  const url = new URL(window.location.href);
+  if (station) url.searchParams.set("station", station);
+  else url.searchParams.delete("station");
+  history.pushState({}, "", url.toString());
+}
+
+// ─── Elapsed Timer ────────────────────────────────────────────────────────────
 
 function ElapsedTimer({ createdAt }: { createdAt: string | Date }) {
   const [elapsed, setElapsed] = useState(0);
@@ -49,20 +66,17 @@ function ElapsedTimer({ createdAt }: { createdAt: string | Date }) {
   );
 }
 
+// ─── BonItem ──────────────────────────────────────────────────────────────────
+
 function BonItem({
-  item,
-  task,
-  onAdvance,
-  isPending,
-  itemStation,
-  showStation,
+  item, task, onAdvance, isPending, showStation, itemStation,
 }: {
   item: OrderItem;
   task: Task | undefined;
   onAdvance: () => void;
   isPending: boolean;
-  itemStation?: string;
   showStation?: boolean;
+  itemStation?: string;
 }) {
   if (item.isCancelled) {
     return (
@@ -77,7 +91,7 @@ function BonItem({
 
   const isDone       = task?.status === "done";
   const isInProgress = task?.status === "in_progress";
-  const stationEmoji = itemStation ? (STATION_EMOJI[itemStation] ?? "🍽️") : undefined;
+  const stationCfg   = itemStation ? STATION_MAP[itemStation] : null;
 
   return (
     <div className={`flex items-center gap-2 py-1.5 px-2 rounded transition-all duration-200
@@ -104,9 +118,9 @@ function BonItem({
               {COURSE_LABELS[item.course ?? 1]}
             </span>
           )}
-          {showStation && stationEmoji && (
-            <span className="text-xs bg-slate-700/60 px-1 rounded text-slate-400" title={itemStation}>
-              {stationEmoji}
+          {showStation && stationCfg && (
+            <span className="text-xs bg-slate-700/60 px-1 rounded text-slate-400">
+              {stationCfg.emoji}
             </span>
           )}
         </div>
@@ -132,11 +146,10 @@ function BonItem({
   );
 }
 
+// ─── BonCard ──────────────────────────────────────────────────────────────────
+
 function BonCard({
-  order,
-  tasks,
-  stationMap,
-  stationFilter,
+  order, tasks, stationMap, stationFilter,
 }: {
   order: OrderWithItems;
   tasks: Task[];
@@ -159,22 +172,18 @@ function BonCard({
     onError: () => toast({ title: "שגיאה בעדכון", variant: "destructive" }),
   });
 
-  const activeItems = order.items.filter(i => !i.isCancelled);
-
+  // Which items does this station see?
   const visibleItems = stationFilter === "all"
     ? order.items
-    : order.items.filter(i => {
-        const station = stationMap.get(i.dishName) ?? "hot";
-        return station === stationFilter;
-      });
+    : order.items.filter(i => (stationMap.get(i.dishName) ?? "hot") === stationFilter);
 
   if (visibleItems.length === 0) return null;
 
+  const activeItems = order.items.filter(i => !i.isCancelled);
   const doneCount  = activeItems.filter(i => tasks.find(t => t.id === i.taskId)?.status === "done").length;
   const totalCount = activeItems.length;
   const allDone    = doneCount === totalCount && totalCount > 0;
 
-  const courseGroups = [1, 2, 3];
   const hasMultipleCourses = new Set(visibleItems.map(i => i.course ?? 1)).size > 1;
 
   const borderColor = allDone
@@ -183,22 +192,37 @@ function BonCard({
       ? "border-orange-600/70"
       : "border-slate-600/60";
 
+  const renderItems = (items: OrderItem[]) =>
+    items.map(item => {
+      const task = tasks.find(t => t.id === item.taskId);
+      return (
+        <BonItem
+          key={item.id}
+          item={item}
+          task={task}
+          onAdvance={() => task && taskMutation.mutate({ taskId: task.id, currentStatus: task.status })}
+          isPending={taskMutation.isPending}
+          itemStation={stationMap.get(item.dishName) ?? "hot"}
+          showStation={stationFilter === "all"}
+        />
+      );
+    });
+
   return (
     <div className={`rounded-lg border-2 overflow-hidden flex flex-col transition-all ${borderColor}`}
          data-testid={`bon-card-${order.id}`}>
 
-      {/* BON HEADER — like a physical ticket */}
+      {/* Header */}
       <div className={`px-3 py-2 flex items-center justify-between
         ${allDone ? "bg-emerald-900/50" : order.status === "cooking" ? "bg-orange-900/40" : "bg-slate-800/70"}`}>
         <div className="flex items-center gap-2">
           <span className="text-xl font-black text-white font-mono">#{order.tableNumber}</span>
-          <span className="text-xs text-slate-400 font-mono">{new Date(order.createdAt!).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}</span>
+          <span className="text-xs text-slate-400 font-mono">
+            {new Date(order.createdAt!).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
+          </span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 text-xs font-mono text-slate-400">
-            <Timer className="w-3 h-3" />
-            <ElapsedTimer createdAt={order.createdAt!} />
-          </div>
+          <ElapsedTimer createdAt={order.createdAt!} />
           <span className={`text-xs font-bold px-2 py-0.5 rounded-full
             ${allDone ? "bg-emerald-700 text-white" : order.status === "cooking" ? "bg-orange-700 text-white" : "bg-slate-700 text-slate-200"}`}>
             {allDone ? "הוגש ✓" : order.status === "cooking" ? "🔥" : "ממתין"}
@@ -214,13 +238,12 @@ function BonCard({
         />
       </div>
 
-      {/* Divider */}
       <div className="border-t border-dashed border-slate-700/60" />
 
-      {/* BON BODY — items list like a printer bon */}
+      {/* Body */}
       <div className="bg-slate-900/70 px-1.5 py-1.5 flex-1 space-y-0.5">
         {hasMultipleCourses
-          ? courseGroups.map(course => {
+          ? [1, 2, 3].map(course => {
               const courseItems = visibleItems.filter(i => (i.course ?? 1) === course);
               if (courseItems.length === 0) return null;
               return (
@@ -228,45 +251,15 @@ function BonCard({
                   <div className="text-xs font-black text-slate-500 px-2 py-0.5 uppercase tracking-wider">
                     — {COURSE_FULL[course]} —
                   </div>
-                  <div className="space-y-0.5">
-                    {courseItems.map(item => {
-                      const task = tasks.find(t => t.id === item.taskId);
-                      const iStation = stationMap.get(item.dishName) ?? "hot";
-                      return (
-                        <BonItem
-                          key={item.id}
-                          item={item}
-                          task={task}
-                          onAdvance={() => task && taskMutation.mutate({ taskId: task.id, currentStatus: task.status })}
-                          isPending={taskMutation.isPending}
-                          itemStation={iStation}
-                          showStation={stationFilter === "all"}
-                        />
-                      );
-                    })}
-                  </div>
+                  <div className="space-y-0.5">{renderItems(courseItems)}</div>
                 </div>
               );
             })
-          : visibleItems.map(item => {
-              const task = tasks.find(t => t.id === item.taskId);
-              const iStation = stationMap.get(item.dishName) ?? "hot";
-              return (
-                <BonItem
-                  key={item.id}
-                  item={item}
-                  task={task}
-                  onAdvance={() => task && taskMutation.mutate({ taskId: task.id, currentStatus: task.status })}
-                  isPending={taskMutation.isPending}
-                  itemStation={iStation}
-                  showStation={stationFilter === "all"}
-                />
-              );
-            })
+          : renderItems(visibleItems)
         }
       </div>
 
-      {/* BON FOOTER */}
+      {/* Footer */}
       <div className="border-t border-dashed border-slate-700/60 px-3 py-1.5 bg-slate-900/50 flex items-center justify-between">
         <span className="text-xs font-mono text-slate-500">
           {doneCount}/{totalCount} מנות
@@ -274,17 +267,211 @@ function BonCard({
             <span className="mr-2 text-slate-600">+{activeItems.length - visibleItems.length} תחנות אחרות</span>
           )}
         </span>
-        {allDone && (
-          <span className="text-xs font-bold text-emerald-400">✓ הכל מוכן</span>
+        {allDone && <span className="text-xs font-bold text-emerald-400">✓ הכל מוכן</span>}
+      </div>
+    </div>
+  );
+}
+
+// ─── Hub (station selector) ───────────────────────────────────────────────────
+
+function StationHub({
+  activeOrders,
+  stationMap,
+  onSelect,
+}: {
+  activeOrders: OrderWithItems[];
+  stationMap: Map<string, string>;
+  onSelect: (station: string) => void;
+}) {
+  const cookingCount = activeOrders.filter(o => o.status === "cooking").length;
+  const totalCount   = activeOrders.length;
+
+  const countForStation = (value: string) => {
+    if (value === "all") return activeOrders.length;
+    return activeOrders.filter(order =>
+      order.items.some(item => {
+        if (item.isCancelled) return false;
+        return (stationMap.get(item.dishName) ?? "hot") === value;
+      })
+    ).length;
+  };
+
+  return (
+    <div className="h-full flex flex-col items-center justify-center bg-slate-950 p-6" dir="rtl">
+      {/* Title */}
+      <div className="text-center mb-8">
+        <ChefHat className="w-12 h-12 text-orange-400 mx-auto mb-3" />
+        <h1 className="text-3xl font-black text-white tracking-wide">בחר פס מטבח</h1>
+        <p className="text-slate-400 mt-2 text-sm">
+          {totalCount > 0
+            ? `${totalCount} הזמנות פעילות · ${cookingCount} מתבשלות`
+            : "אין הזמנות פעילות כרגע"}
+        </p>
+      </div>
+
+      {/* Station grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 w-full max-w-2xl">
+        {STATIONS.map(s => {
+          const count = countForStation(s.value);
+          return (
+            <button
+              key={s.value}
+              onClick={() => onSelect(s.value)}
+              data-testid={`hub-station-${s.value}`}
+              className={`
+                group relative flex flex-col items-center gap-3 p-6 rounded-2xl
+                bg-gradient-to-br ${s.color} border-2 ${s.border}
+                hover:scale-105 active:scale-95 transition-all duration-150
+                shadow-lg hover:shadow-xl
+              `}
+            >
+              <span className="text-5xl">{s.emoji}</span>
+              <div className="text-center">
+                <p className={`font-black text-lg ${s.text}`}>{s.label}</p>
+              </div>
+              {/* Count badge */}
+              <div className={`absolute -top-2 -left-2 w-8 h-8 rounded-full flex items-center justify-center text-xs font-black
+                ${count > 0 ? "bg-orange-500 text-white animate-pulse" : "bg-slate-700 text-slate-400"}`}>
+                {count}
+              </div>
+              {/* "Open in new tab" hint */}
+              <div className="absolute top-2 left-2 opacity-0 group-hover:opacity-60 transition-opacity">
+                <ExternalLink className="w-3.5 h-3.5 text-white" />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="text-slate-600 text-xs mt-8 text-center">
+        לפתיחה במוניטור נפרד — לחץ ימני ← "פתח בכרטיסייה חדשה"
+      </p>
+    </div>
+  );
+}
+
+// ─── Station View (full-screen bons for one station) ──────────────────────────
+
+function StationView({
+  station,
+  activeOrders,
+  tasks,
+  stationMap,
+  onBack,
+}: {
+  station: string;
+  activeOrders: OrderWithItems[];
+  tasks: Task[];
+  stationMap: Map<string, string>;
+  onBack: () => void;
+}) {
+  const cfg = STATION_MAP[station] ?? STATION_MAP.all;
+
+  // Filter orders that have at least one item in this station
+  const stationOrders = station === "all"
+    ? activeOrders
+    : activeOrders.filter(order =>
+        order.items.some(item => {
+          if (item.isCancelled) return false;
+          return (stationMap.get(item.dishName) ?? "hot") === station;
+        })
+      );
+
+  const cookingCount = stationOrders.filter(o => o.status === "cooking").length;
+  const doneCount    = stationOrders.filter(o => o.status === "served").length;
+
+  const openInNewTab = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("station", station);
+    window.open(url.toString(), "_blank");
+  };
+
+  return (
+    <div className="h-full flex flex-col bg-slate-950" dir="rtl">
+      {/* Header */}
+      <div className={`shrink-0 px-4 py-3 border-b border-slate-800 bg-gradient-to-l ${cfg.color}`}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={onBack}
+              className="flex items-center gap-1 text-slate-300 hover:text-white transition-colors text-sm font-bold px-2 py-1 rounded hover:bg-white/10"
+              data-testid="back-to-hub"
+            >
+              <ArrowRight className="w-4 h-4" />
+              חזרה
+            </button>
+            <div className="h-5 w-px bg-slate-600" />
+            <span className="text-3xl">{cfg.emoji}</span>
+            <div>
+              <h1 className={`text-xl font-black ${cfg.text}`}>{cfg.label}</h1>
+              <p className="text-xs text-slate-400">
+                {stationOrders.length} הזמנות
+                {cookingCount > 0 && ` · ${cookingCount} מתבשלות`}
+                {doneCount > 0 && ` · ${doneCount} הוגשו`}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={openInNewTab}
+              title="פתח בחלון נפרד"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-700/60 hover:bg-slate-600 border border-slate-600 text-slate-300 hover:text-white text-xs font-bold transition-all"
+              data-testid="open-new-tab"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              חלון נפרד
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Bons */}
+      <div className="flex-1 overflow-y-auto p-3">
+        {stationOrders.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-60 gap-4 text-center">
+            <span className="text-6xl opacity-20">{cfg.emoji}</span>
+            <div>
+              <p className="text-lg font-bold text-slate-400">אין הזמנות ב{cfg.label}</p>
+              <p className="text-sm text-slate-600 mt-1">הכל טופל או אין הזמנות פעילות</p>
+            </div>
+          </div>
+        ) : (
+          <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-3">
+            {stationOrders.map(order => (
+              <div key={order.id} className="break-inside-avoid mb-3">
+                <BonCard
+                  order={order}
+                  tasks={tasks}
+                  stationMap={stationMap}
+                  stationFilter={station}
+                />
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </div>
   );
 }
 
+// ─── Main export ──────────────────────────────────────────────────────────────
+
 export default function KitchenOrders() {
-  const [stationFilter, setStationFilter] = useState("all");
+  const [selectedStation, setSelectedStation] = useState<string | null>(getParamStation);
   const qc = useQueryClient();
+
+  // Keep URL in sync with state
+  useEffect(() => {
+    setParamStation(selectedStation);
+  }, [selectedStation]);
+
+  // Handle browser back/forward
+  useEffect(() => {
+    const onPop = () => setSelectedStation(getParamStation());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   const { data: orders = [], isLoading: ordersLoading } = useQuery<OrderWithItems[]>({
     queryKey: ["/api/orders"],
@@ -315,117 +502,37 @@ export default function KitchenOrders() {
     return map;
   }, [menuItems]);
 
-  // All active orders sorted by creation time — they NEVER move/reorder
-  const activeOrders = useMemo(() => {
-    return orders
+  const activeOrders = useMemo(() =>
+    orders
       .filter(o => o.status === "cooking" || o.status === "open" || o.status === "served")
-      .sort((a, b) => new Date(a.createdAt!).getTime() - new Date(b.createdAt!).getTime());
-  }, [orders]);
+      .sort((a, b) => new Date(a.createdAt!).getTime() - new Date(b.createdAt!).getTime()),
+  [orders]);
 
-  const stationCount = (station: string) => {
-    if (station === "all") return activeOrders.length;
-    return activeOrders.filter(order =>
-      order.items.some(item => (stationMap.get(item.dishName) ?? "hot") === station)
-    ).length;
-  };
+  if (ordersLoading && !selectedStation) {
+    return (
+      <div className="h-full flex items-center justify-center bg-slate-950">
+        <div className="text-slate-400 animate-pulse font-mono text-lg">טוען...</div>
+      </div>
+    );
+  }
 
-  const cookingCount = activeOrders.filter(o => o.status === "cooking").length;
-  const waitingCount = activeOrders.filter(o => o.status === "open").length;
-  const servedCount  = activeOrders.filter(o => o.status === "served").length;
+  if (!selectedStation) {
+    return (
+      <StationHub
+        activeOrders={activeOrders}
+        stationMap={stationMap}
+        onSelect={setSelectedStation}
+      />
+    );
+  }
 
   return (
-    <div className="h-full flex flex-col bg-slate-950" dir="rtl">
-      {/* Top bar */}
-      <div className="border-b border-slate-800 bg-slate-900/90 px-4 py-2.5 shrink-0">
-        <div className="flex items-center justify-between mb-2.5">
-          <div className="flex items-center gap-2">
-            <ChefHat className="w-5 h-5 text-orange-400" />
-            <h1 className="text-lg font-black text-white">הזמנות מטבח</h1>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap justify-end">
-            {cookingCount > 0 && (
-              <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-900/60 border border-orange-700">
-                <Flame className="w-3 h-3 text-orange-400" />
-                <span className="text-xs font-bold text-orange-300">{cookingCount} מתבשלות</span>
-              </div>
-            )}
-            {waitingCount > 0 && (
-              <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-600">
-                <Clock className="w-3 h-3 text-slate-400" />
-                <span className="text-xs font-bold text-slate-300">{waitingCount} ממתינות</span>
-              </div>
-            )}
-            {servedCount > 0 && (
-              <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-900/50 border border-emerald-700">
-                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                <span className="text-xs font-bold text-emerald-300">{servedCount} הוגשו</span>
-              </div>
-            )}
-            {activeOrders.length === 0 && (
-              <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-900/40 border border-emerald-700">
-                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                <span className="text-xs font-bold text-emerald-300">הכל נקי!</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Station filter */}
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {STATION_FILTERS.map(s => {
-            const count  = stationCount(s.value);
-            const active = stationFilter === s.value;
-            return (
-              <button
-                key={s.value}
-                onClick={() => setStationFilter(s.value)}
-                data-testid={`kitchen-station-${s.value}`}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0
-                  ${active
-                    ? "bg-orange-600 text-white shadow-lg shadow-orange-900/40"
-                    : "bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700"
-                  }`}
-              >
-                <span>{s.emoji}</span>
-                {s.label}
-                <span className={`text-xs ${active ? "text-orange-100" : "text-slate-500"}`}>
-                  ({count})
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Bons grid */}
-      <div className="flex-1 overflow-y-auto p-3">
-        {ordersLoading ? (
-          <div className="flex items-center justify-center h-40">
-            <div className="text-slate-400 animate-pulse font-mono text-sm">טוען הזמנות...</div>
-          </div>
-        ) : activeOrders.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-60 gap-4 text-center">
-            <CheckCircle2 className="w-14 h-14 text-emerald-500/30" />
-            <div>
-              <p className="text-lg font-bold text-slate-400">אין הזמנות פעילות</p>
-              <p className="text-sm text-slate-600 mt-1">כל ההזמנות טופלו</p>
-            </div>
-          </div>
-        ) : (
-          <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-3 space-y-0">
-            {activeOrders.map(order => (
-              <div key={order.id} className="break-inside-avoid mb-3">
-                <BonCard
-                  order={order}
-                  tasks={tasks}
-                  stationMap={stationMap}
-                  stationFilter={stationFilter}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+    <StationView
+      station={selectedStation}
+      activeOrders={activeOrders}
+      tasks={tasks}
+      stationMap={stationMap}
+      onBack={() => setSelectedStation(null)}
+    />
   );
 }
