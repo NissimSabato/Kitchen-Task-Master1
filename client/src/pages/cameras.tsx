@@ -192,7 +192,7 @@ function CameraCard({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const phoneVideoRef = useRef<HTMLVideoElement>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const [realtimeActive, setRealtimeActive] = useState(false);
+  const [realtimeActive, setRealtimeActive] = useState(camera.streamType === "phone");
   const [lastResult, setLastResult] = useState<{ status: string; summary: string } | null>(null);
   const [phoneReady, setPhoneReady] = useState(false);
 
