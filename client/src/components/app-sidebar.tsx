@@ -21,7 +21,7 @@ import {
   LayoutDashboard, MessageCircle, ShieldCheck,
   Bell, LogOut, Circle, Flame, ClipboardList, UserCircle, Camera, Save, Download,
   ClipboardCheck, X, ChevronLeft, Utensils, Clock, Package, ShoppingCart,
-  Wrench, BarChart3, Video
+  Wrench, BarChart3, Video, ChefHat
 } from "lucide-react";
 import type { User } from "@shared/schema";
 
@@ -35,9 +35,10 @@ function getDisplayName(u: User) {
 }
 
 const navItems = [
-  { href: "/",           label: "לוח מטבח",    icon: LayoutDashboard, pageKey: "dashboard" },
-  { href: "/orders",     label: "הזמנות",      icon: ClipboardList,   pageKey: "orders" },
-  { href: "/waiter",     label: "מסך מלצר",    icon: Utensils,        pageKey: "waiter" },
+  { href: "/",                 label: "לוח משימות",    icon: LayoutDashboard, pageKey: "dashboard" },
+  { href: "/kitchen-orders",   label: "הזמנות מטבח",  icon: ChefHat,         pageKey: "kitchen-orders" },
+  { href: "/orders",           label: "הזמנות שולחן", icon: ClipboardList,   pageKey: "orders" },
+  { href: "/waiter",           label: "מסך מלצר",     icon: Utensils,        pageKey: "waiter" },
   { href: "/pos",        label: "קופה",        icon: ShoppingCart,    pageKey: "pos" },
   { href: "/menu",       label: "תפריט",       icon: Utensils,        pageKey: "menu" },
   { href: "/inventory",  label: "מלאי",        icon: Package,         pageKey: "inventory" },
@@ -289,8 +290,8 @@ export function AppSidebar() {
     queryKey: ["/api/permissions/me"],
     enabled: !!user && !isAdmin,
   });
-  const allPages = ["dashboard", "orders", "pos", "menu", "inventory", "shifts", "maintenance", "cameras", "chat", "waiter"];
-  const allowedPages = isAdmin ? allPages : (permData?.pages ?? ["dashboard", "orders", "chat", "waiter"]);
+  const allPages = ["dashboard", "kitchen-orders", "orders", "pos", "menu", "inventory", "shifts", "maintenance", "cameras", "chat", "waiter"];
+  const allowedPages = isAdmin ? allPages : (permData?.pages ?? ["dashboard", "kitchen-orders", "orders", "chat", "waiter"]);
 
   useEffect(() => {
     const handler = (e: Event) => {
