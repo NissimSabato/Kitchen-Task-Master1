@@ -107,6 +107,58 @@ function MjpegStream({ url, cameraName }: { url: string; cameraName: string }) {
   );
 }
 
+function PhoneCameraStream() {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    const start = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          setReady(true);
+        }
+      } catch {
+        setError("לא ניתן לגשת למצלמה — אפשר גישה בהגדרות הדפדפן");
+      }
+    };
+    start();
+    return () => { stream?.getTracks().forEach(t => t.stop()); };
+  }, []);
+
+  if (error) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-3 text-center">
+        <Camera className="w-8 h-8 text-slate-600" />
+        <span className="text-xs text-slate-500">{error}</span>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {!ready && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <RefreshCw className="w-6 h-6 text-slate-600 animate-spin" />
+        </div>
+      )}
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className={`w-full h-full object-cover transition-opacity duration-300 ${ready ? "opacity-100" : "opacity-0"}`}
+      />
+    </>
+  );
+}
+
 function CameraCard({
   camera,
   onFullscreen,
@@ -120,6 +172,7 @@ function CameraCard({
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isMjpeg = camera.streamType === "mjpeg" && camera.streamUrl;
+  const isPhone = camera.streamType === "phone";
 
   const handleAnalyze = () => fileInputRef.current?.click();
 
@@ -138,7 +191,9 @@ function CameraCard({
   return (
     <Card className="overflow-hidden bg-slate-950 border-slate-800 group" data-testid={`card-camera-${camera.id}`}>
       <div className="relative aspect-video bg-gradient-to-br from-slate-900 to-black flex items-center justify-center overflow-hidden">
-        {isMjpeg ? (
+        {isPhone ? (
+          <PhoneCameraStream />
+        ) : isMjpeg ? (
           <MjpegStream url={camera.streamUrl!} cameraName={camera.name} />
         ) : (
           <Camera className="w-10 h-10 text-slate-800" />
@@ -197,6 +252,7 @@ function CameraCard({
           {camera.location && <p className="text-[11px] text-slate-500">{camera.location}</p>}
         </div>
         <div className="flex items-center gap-1.5">
+          {isPhone && <Badge className="bg-purple-900/50 text-purple-300 border-purple-700 text-[10px] h-4 px-1">📱 PHONE</Badge>}
           {isMjpeg && <Badge className="bg-blue-900/50 text-blue-300 border-blue-700 text-[10px] h-4 px-1">MJPEG</Badge>}
           <Badge variant="secondary" className="text-[10px] h-4 px-1.5 bg-slate-800 text-slate-400 border-0">
             CH-{String(camera.id).padStart(2, "0")}
@@ -427,10 +483,17 @@ export default function CamerasPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="demo">הדגמה (ללא stream)</SelectItem>
+                        <SelectItem value="phone">📱 מצלמת פלאפון / Webcam (בדיקות)</SelectItem>
                         <SelectItem value="mjpeg">MJPEG HTTP Stream</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
+                  {newCam.streamType === "phone" && (
+                    <div className="p-3 bg-blue-950/40 border border-blue-800 rounded-lg text-xs text-blue-300">
+                      📱 מצלמת הדפדפן/פלאפון תופעל ישירות בכרטיס המצלמה. הדפדפן יבקש אישור גישה למצלמה.
+                      <br />מתאים לבדיקות — מציג את המצלמה הקדמית/אחורית של המכשיר.
+                    </div>
+                  )}
                   {newCam.streamType === "mjpeg" && (
                     <div className="grid gap-2">
                       <Label>כתובת Stream (MJPEG URL)</Label>

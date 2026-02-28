@@ -69,7 +69,7 @@ function ElapsedTimer({ createdAt }: { createdAt: string | Date }) {
 // ─── BonItem ──────────────────────────────────────────────────────────────────
 
 function BonItem({
-  item, task, onAdvance, isPending, showStation, itemStation,
+  item, task, onAdvance, isPending, showStation, itemStation, manualDone, onManualDone,
 }: {
   item: OrderItem;
   task: Task | undefined;
@@ -77,6 +77,8 @@ function BonItem({
   isPending: boolean;
   showStation?: boolean;
   itemStation?: string;
+  manualDone?: boolean;
+  onManualDone?: () => void;
 }) {
   if (item.isCancelled) {
     return (
@@ -89,9 +91,17 @@ function BonItem({
     );
   }
 
-  const isDone       = task?.status === "done";
-  const isInProgress = task?.status === "in_progress";
+  const isDone       = task?.status === "done" || manualDone;
+  const isInProgress = !isDone && task?.status === "in_progress";
   const stationCfg   = itemStation ? STATION_MAP[itemStation] : null;
+
+  const handleClick = () => {
+    if (item.taskId && task) {
+      onAdvance();
+    } else {
+      onManualDone?.();
+    }
+  };
 
   return (
     <div className={`flex items-center gap-2 py-1.5 px-2 rounded transition-all duration-200
@@ -128,9 +138,9 @@ function BonItem({
           <p className="text-xs text-amber-300 mt-0.5 pr-5">⚠ {item.notes}</p>
         )}
       </div>
-      {!isDone && item.taskId && (
+      {!isDone && (
         <button
-          onClick={onAdvance}
+          onClick={handleClick}
           disabled={isPending}
           data-testid={`done-item-${item.id}`}
           className={`shrink-0 h-8 px-2.5 rounded text-xs font-black transition-all active:scale-95
@@ -158,6 +168,16 @@ function BonCard({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const [manualDoneIds, setManualDoneIds] = useState<Set<number>>(new Set());
+
+  const toggleManualDone = (itemId: number) => {
+    setManualDoneIds(prev => {
+      const next = new Set(prev);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+  };
 
   const taskMutation = useMutation({
     mutationFn: async ({ taskId, currentStatus }: { taskId: number; currentStatus: string }) => {
@@ -180,7 +200,9 @@ function BonCard({
   if (visibleItems.length === 0) return null;
 
   const activeItems = order.items.filter(i => !i.isCancelled);
-  const doneCount  = activeItems.filter(i => tasks.find(t => t.id === i.taskId)?.status === "done").length;
+  const doneCount  = activeItems.filter(i =>
+    tasks.find(t => t.id === i.taskId)?.status === "done" || manualDoneIds.has(i.id)
+  ).length;
   const totalCount = activeItems.length;
   const allDone    = doneCount === totalCount && totalCount > 0;
 
@@ -204,6 +226,8 @@ function BonCard({
           isPending={taskMutation.isPending}
           itemStation={stationMap.get(item.dishName) ?? "hot"}
           showStation={stationFilter === "all"}
+          manualDone={manualDoneIds.has(item.id)}
+          onManualDone={() => toggleManualDone(item.id)}
         />
       );
     });
