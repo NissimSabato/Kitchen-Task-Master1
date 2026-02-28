@@ -59,6 +59,8 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  app.get("/health", (_req, res) => res.json({ status: "ok" }));
+
   await setupAuth(app);
   await registerRoutes(httpServer, app);
 
