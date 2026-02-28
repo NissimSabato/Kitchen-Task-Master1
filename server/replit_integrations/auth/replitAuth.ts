@@ -65,15 +65,11 @@ async function upsertUser(claims: any): Promise<{ isNew: boolean }> {
     profileImageUrl: existing?.profileImageUrl || claims["profile_image_url"] || null,
     // Admins auto-approved; preserve existing approval status for everyone else
     approvalStatus: isAdminEmail ? "approved" : (existing?.approvalStatus ?? "pending"),
+    // Always preserve existing role; promote to admin for admin emails; default to worker for new users
+    role: isAdminEmail ? "admin" : (existing?.role ?? "worker"),
   };
 
-  if (!existing && isAdminEmail) {
-    userData.role = "admin";
-  }
   await authStorage.upsertUser(userData);
-  if (existing && existing.role !== "admin" && isAdminEmail) {
-    await authStorage.upsertUser({ ...userData, role: "admin" });
-  }
 
   return { isNew: !existing };
 }

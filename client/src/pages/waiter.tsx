@@ -82,7 +82,7 @@ function BillDialog({ order, onClose }: { order: OrderWithItems; onClose: () => 
       });
       if (!res.ok) throw new Error("שגיאה ביצירת חשבון");
       
-      await apiRequest("PATCH", `/api/orders/${order.id}`, { status: "closed" });
+      await apiRequest("PUT", `/api/orders/${order.id}`, { status: "closed" });
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
       queryClient.invalidateQueries({ queryKey: ["/api/pos/orders"] });
     },
@@ -331,11 +331,7 @@ export default function WaiterPage() {
     if (cart.length === 0) return;
     try {
       if (activeOrder) {
-        // Since T001 is assumed done, we could use POST /api/orders/:id/add-items or recreate
-        // For draft, we just update the whole thing if needed, but existing order page does simple stuff.
-        // Guidelines say minimize files, but let's just use existing logic if possible.
-        // Actually, let's just create/update.
-        await apiRequest("PATCH", `/api/orders/${activeOrder.id}`, { items: cart });
+        await apiRequest("POST", `/api/orders/${activeOrder.id}/add-items`, { items: cart });
       } else {
         await apiRequest("POST", "/api/orders", {
           tableNumber: selectedTable,
@@ -363,8 +359,8 @@ export default function WaiterPage() {
         });
         const order = await res.json();
         orderId = order.id;
-      } else if (activeOrder.status === 'open') {
-        await apiRequest("PATCH", `/api/orders/${orderId}`, { items: cart });
+      } else if (activeOrder.status === 'open' && cart.length > 0) {
+        await apiRequest("POST", `/api/orders/${orderId}/add-items`, { items: cart });
       }
 
       await apiRequest("POST", `/api/orders/${orderId}/send-to-kitchen`);
