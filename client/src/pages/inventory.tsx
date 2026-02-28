@@ -186,7 +186,7 @@ export default function InventoryPage() {
   );
 
   return (
-    <div className="p-6 space-y-6" dir="rtl">
+    <div className="h-full overflow-y-auto p-6 space-y-6" dir="rtl">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-foreground">מלאי וספקים</h1>

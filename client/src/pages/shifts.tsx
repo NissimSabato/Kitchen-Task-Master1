@@ -140,7 +140,7 @@ export default function ShiftsPage() {
   const myTodayAttendance = attendance.find(a => a.userId === user?.id && a.date === todayStr);
 
   return (
-    <div className="container mx-auto p-4 max-w-7xl" dir="rtl">
+    <div className="h-full overflow-y-auto container mx-auto p-4 max-w-7xl" dir="rtl">
       <header className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-3xl font-black text-foreground">משמרות ונוכחות</h1>

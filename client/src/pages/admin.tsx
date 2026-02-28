@@ -110,7 +110,7 @@ function DashboardTab({ tasks, users }: { tasks: Task[]; users: User[] }) {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="h-full overflow-y-auto p-6 space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {stats.map((s) => (
           <Card key={s.label} className="p-4 bg-card border-card-border text-center">

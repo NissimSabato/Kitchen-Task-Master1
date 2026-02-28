@@ -85,7 +85,7 @@ export default function ReportsPage() {
   const lowStockItems = inventory?.filter(i => i.quantity <= i.minQuantity) || [];
 
   return (
-    <div className="p-6 space-y-6 pb-20" dir="rtl">
+    <div className="h-full overflow-y-auto p-6 space-y-6 pb-20" dir="rtl">
       <div className="flex items-center justify-between">
         <h1 className="text-3xl font-bold flex items-center gap-2">
           <TrendingUp className="w-8 h-8 text-primary" />
