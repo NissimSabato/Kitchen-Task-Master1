@@ -288,7 +288,8 @@ export function AppSidebar() {
     queryKey: ["/api/permissions/me"],
     enabled: !!user && !isAdmin,
   });
-  const allowedPages = isAdmin ? ["dashboard", "orders", "chat", "menu", "shifts"] : (permData?.pages ?? ["dashboard", "orders", "chat", "menu", "shifts"]);
+  const allPages = ["dashboard", "orders", "pos", "menu", "inventory", "shifts", "maintenance", "cameras", "chat"];
+  const allowedPages = isAdmin ? allPages : (permData?.pages ?? ["dashboard", "orders", "chat"]);
 
   useEffect(() => {
     const handler = (e: Event) => {
