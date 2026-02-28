@@ -98,6 +98,10 @@ export const orderItems = pgTable("order_items", {
   quantity: integer("quantity").notNull().default(1),
   notes: text("notes"),
   taskId: integer("task_id"), // FK to tasks when kitchen task created
+  course: integer("course").notNull().default(1), // 1=ראשונות 2=עיקריות 3=קינוחים
+  price: integer("price"), // price in agorot at time of order
+  isCancelled: boolean("is_cancelled").notNull().default(false),
+  cancelReason: text("cancel_reason"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -234,6 +238,7 @@ export const menuItems = pgTable("menu_items", {
   preparationTime: integer("preparation_time").default(15), // minutes
   allergens: text("allergens"), // comma-separated
   sortOrder: integer("sort_order").default(0),
+  station: varchar("station", { length: 20 }).notNull().default("hot"), // 'hot'|'cold'|'bar'|'dessert'
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

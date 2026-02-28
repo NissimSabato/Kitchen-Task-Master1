@@ -1,7 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useTasks, useCreateTask, useUpdateTask, useDeleteTask } from "@/hooks/use-tasks";
 import { useTemplates, useCreateTemplate, useDeleteTemplate } from "@/hooks/use-templates";
 import { useAuth } from "@/hooks/use-auth";
+import { useQuery } from "@tanstack/react-query";
+import { MenuItem } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -51,6 +53,22 @@ const CATEGORY_FILTERS = [
   { value: "other", label: "אחר" },
 ];
 
+const STATION_CONFIG = [
+  { value: "all", label: "הכל", icon: Utensils },
+  { value: "hot", label: "מטבח חם", icon: Flame },
+  { value: "cold", label: "סלטים", icon: Utensils }, // Using Utensils for salads as 🥗 isn't in lucide-react easily or just pick one
+  { value: "bar", label: "בר", icon: Zap }, // Wine icon would be better if imported
+  { value: "dessert", label: "קינוחים", icon: Star },
+];
+
+const STATION_ICONS: Record<string, any> = {
+  hot: Flame,
+  cold: Utensils,
+  bar: Zap,
+  dessert: Star,
+  unknown: ChefHat,
+};
+
 function ElapsedTimer({ startedAt }: { startedAt: Date | string | null }) {
   const [elapsed, setElapsed] = useState("");
 
@@ -75,7 +93,7 @@ function ElapsedTimer({ startedAt }: { startedAt: Date | string | null }) {
   );
 }
 
-function TaskCard({ task, onEdit }: { task: Task; onEdit: (t: Task) => void }) {
+function TaskCard({ task, onEdit, station }: { task: Task; onEdit: (t: Task) => void; station?: string }) {
   const updateTask = useUpdateTask();
   const deleteTask = useDeleteTask();
   const { toast } = useToast();
@@ -98,6 +116,8 @@ function TaskCard({ task, onEdit }: { task: Task; onEdit: (t: Task) => void }) {
 
   const handleUndo = () => updateTask.mutate({ id: task.id, status: "new" } as any);
 
+  const StationIcon = STATION_ICONS[station || "unknown"] || STATION_ICONS.unknown;
+
   return (
     <Card
       className={`border transition-all ${
@@ -108,7 +128,12 @@ function TaskCard({ task, onEdit }: { task: Task; onEdit: (t: Task) => void }) {
       {/* Card body - clickable for edit */}
       <div className="p-3 cursor-pointer hover:bg-muted/20 transition-colors" onClick={() => onEdit(task)}>
         <div className="flex items-start justify-between gap-2 mb-1.5">
-          <h3 className="font-bold text-foreground text-base leading-tight line-clamp-2 flex-1">{task.title}</h3>
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <div className="shrink-0 w-6 h-6 rounded-md bg-muted flex items-center justify-center">
+              <StationIcon className="w-3.5 h-3.5 text-muted-foreground" />
+            </div>
+            <h3 className="font-bold text-foreground text-base leading-tight line-clamp-2">{task.title}</h3>
+          </div>
           <button
             className="text-muted-foreground shrink-0 p-1 hover:text-destructive transition-colors"
             onClick={(e) => { e.stopPropagation(); deleteTask.mutate(task.id); }}
@@ -341,12 +366,28 @@ function TaskFormDialog({ open, onClose, task }: { open: boolean; onClose: () =>
 
 export default function Dashboard() {
   const { data: tasks, isLoading } = useTasks();
+  const { data: menuItems } = useQuery<MenuItem[]>({ queryKey: ["/api/menu/items"] });
   const { user } = useAuth();
   const [formOpen, setFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [stationFilter, setStationFilter] = useState("all");
 
   const columns: Status[] = ["new", "in_progress", "done"];
+
+  const stationMap = useMemo(() => {
+    const map = new Map<string, string>();
+    menuItems?.forEach(item => {
+      map.set(item.name, item.station);
+    });
+    return map;
+  }, [menuItems]);
+
+  const getTaskStation = (title: string) => {
+    // title format is "dishName x2 — שולחן N"
+    const dishName = title.split(/ x| —/)[0].trim();
+    return stationMap.get(dishName);
+  };
 
   if (isLoading) {
     return (
@@ -363,19 +404,29 @@ export default function Dashboard() {
     );
   }
 
-  const filteredTasks = categoryFilter === "all"
-    ? (tasks ?? [])
-    : (tasks ?? []).filter((t) => t.category === categoryFilter);
+  const filteredTasks = (tasks ?? []).filter((t) => {
+    const catMatch = categoryFilter === "all" || t.category === categoryFilter;
+    if (!catMatch) return false;
+
+    if (stationFilter === "all") return true;
+    const taskStation = getTaskStation(t.title);
+    if (!taskStation) return stationFilter === "hot"; // default to hot
+    return taskStation === stationFilter;
+  });
 
   const grouped = columns.reduce((acc, s) => {
     acc[s] = filteredTasks.filter((t) => t.status === s);
     return acc;
   }, {} as Record<Status, Task[]>);
 
-  const allGrouped = columns.reduce((acc, s) => {
-    acc[s] = tasks?.filter((t) => t.status === s) ?? [];
-    return acc;
-  }, {} as Record<Status, Task[]>);
+  const getStationCount = (station: string) => {
+    return (tasks ?? []).filter(t => {
+      const taskStation = getTaskStation(t.title);
+      if (station === "all") return true;
+      if (!taskStation) return station === "hot";
+      return taskStation === station;
+    }).length;
+  };
 
   return (
     <div className="p-3 sm:p-4 lg:p-6 h-full overflow-auto" dir="rtl">
@@ -401,17 +452,49 @@ export default function Dashboard() {
       <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4 sm:mb-6">
         {columns.map((s) => {
           const cfg = STATUS_CONFIG[s];
+          const count = (tasks ?? []).filter(t => t.status === s).length;
           return (
             <Card key={s} className="p-2.5 sm:p-3 bg-card border-card-border text-center">
-              <div className={`text-xl sm:text-2xl font-black ${cfg.color}`}>{allGrouped[s].length}</div>
+              <div className={`text-xl sm:text-2xl font-black ${cfg.color}`}>{count}</div>
               <div className="text-xs text-muted-foreground mt-0.5">{cfg.label}</div>
             </Card>
           );
         })}
       </div>
 
+      {/* Station Filter Bar */}
+      <div className="flex gap-2 mb-4 overflow-x-auto pb-1 no-scrollbar">
+        {STATION_CONFIG.map((s) => {
+          const active = stationFilter === s.value;
+          const Icon = s.icon;
+          const count = getStationCount(s.value);
+          return (
+            <button
+              key={s.value}
+              onClick={() => setStationFilter(s.value)}
+              className={`shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all ${
+                active
+                  ? "bg-orange-600 text-white shadow-lg shadow-orange-900/20"
+                  : "bg-slate-800/40 text-slate-400 border border-slate-700 hover:bg-slate-800"
+              }`}
+              data-testid={`station-filter-${s.value}`}
+            >
+              <Icon className={`w-3.5 h-3.5 ${active ? "text-white" : "text-slate-500"}`} />
+              {s.label}
+              <span className={`px-1.5 rounded-md ${active ? "bg-orange-500 text-orange-50" : "bg-slate-700 text-slate-300"}`}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Category Filter */}
-      <div className="flex gap-2 mb-4 overflow-x-auto pb-1">
+      <div className="flex gap-2 mb-4 overflow-x-auto pb-1 no-scrollbar border-t border-border/20 pt-4">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground ml-2 shrink-0">
+          <Filter className="w-3.5 h-3.5" />
+          <span>סוג:</span>
+        </div>
         {CATEGORY_FILTERS.map((f) => (
           <button
             key={f.value}
@@ -447,7 +530,12 @@ export default function Dashboard() {
               </div>
               <div className="space-y-3 min-h-[200px]">
                 {colTasks.map((task) => (
-                  <TaskCard key={task.id} task={task} onEdit={(t) => { setEditingTask(t); setFormOpen(true); }} />
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    onEdit={(t) => { setEditingTask(t); setFormOpen(true); }}
+                    station={getTaskStation(task.title)}
+                  />
                 ))}
                 {colTasks.length === 0 && (
                   <div className="h-32 flex flex-col items-center justify-center text-muted-foreground/40 text-sm">

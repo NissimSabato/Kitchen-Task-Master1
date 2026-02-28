@@ -88,8 +88,17 @@ export function useWebSocket() {
           case "pos_updated":
             qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
             break;
+          case "kitchen_ready":
+            qc.invalidateQueries({ queryKey: ["/api/orders"] });
+            window.dispatchEvent(new CustomEvent("kitchen-ready", {
+              detail: { orderId: msg.orderId, tableNumber: msg.tableNumber }
+            }));
+            break;
           case "maintenance_updated":
             qc.invalidateQueries({ queryKey: ["/api/maintenance"] });
+            break;
+          case "order_item_updated":
+            qc.invalidateQueries({ queryKey: ["/api/orders"] });
             break;
         }
       } catch (_) {}

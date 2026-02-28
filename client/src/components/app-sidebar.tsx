@@ -37,6 +37,7 @@ function getDisplayName(u: User) {
 const navItems = [
   { href: "/",           label: "לוח מטבח",    icon: LayoutDashboard, pageKey: "dashboard" },
   { href: "/orders",     label: "הזמנות",      icon: ClipboardList,   pageKey: "orders" },
+  { href: "/waiter",     label: "מסך מלצר",    icon: Utensils,        pageKey: "waiter" },
   { href: "/pos",        label: "קופה",        icon: ShoppingCart,    pageKey: "pos" },
   { href: "/menu",       label: "תפריט",       icon: Utensils,        pageKey: "menu" },
   { href: "/inventory",  label: "מלאי",        icon: Package,         pageKey: "inventory" },
@@ -288,8 +289,8 @@ export function AppSidebar() {
     queryKey: ["/api/permissions/me"],
     enabled: !!user && !isAdmin,
   });
-  const allPages = ["dashboard", "orders", "pos", "menu", "inventory", "shifts", "maintenance", "cameras", "chat"];
-  const allowedPages = isAdmin ? allPages : (permData?.pages ?? ["dashboard", "orders", "chat"]);
+  const allPages = ["dashboard", "orders", "pos", "menu", "inventory", "shifts", "maintenance", "cameras", "chat", "waiter"];
+  const allowedPages = isAdmin ? allPages : (permData?.pages ?? ["dashboard", "orders", "chat", "waiter"]);
 
   useEffect(() => {
     const handler = (e: Event) => {

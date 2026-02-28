@@ -22,6 +22,7 @@ import Shifts from "@/pages/shifts";
 import Maintenance from "@/pages/maintenance";
 import Reports from "@/pages/reports";
 import Cameras from "@/pages/cameras";
+import Waiter from "@/pages/waiter";
 import QRMenu from "@/pages/qr-menu";
 
 const PAGE_TITLES: Record<string, string> = {
@@ -36,6 +37,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/maintenance": "תחזוקה",
   "/reports": "דוחות וניתוח",
   "/cameras": "מצלמות",
+  "/waiter": "מסך מלצר",
 };
 
 function AppLayout() {
@@ -69,6 +71,7 @@ function AppLayout() {
               <Route path="/maintenance" component={Maintenance} />
               <Route path="/reports" component={Reports} />
               <Route path="/cameras" component={Cameras} />
+              <Route path="/waiter" component={Waiter} />
               <Route component={NotFound} />
             </Switch>
           </main>

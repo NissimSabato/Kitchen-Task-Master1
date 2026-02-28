@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useOrders, useCreateOrder, useUpdateOrder, useDeleteOrder, useSendToKitchen, type OrderWithItems } from "@/hooks/use-orders";
@@ -9,14 +9,16 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import {
   ClipboardList, Plus, Trash2, Send, CheckCircle2,
   X, UtensilsCrossed, Clock, Utensils, Minus,
-  Receipt, Banknote, CreditCard, ArrowRightLeft, ShieldCheck
+  Receipt, Banknote, CreditCard, ArrowRightLeft, ShieldCheck,
+  Users, Percent
 } from "lucide-react";
 import type { MenuItem, MenuCategory } from "@shared/schema";
 import { format } from "date-fns";
@@ -197,22 +199,56 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
 const PAYMENT_METHODS = [
   { value: "cash",     label: "מזומן",    icon: Banknote },
   { value: "card",     label: "כרטיס",    icon: CreditCard },
-  { value: "transfer", label: "העברה",    icon: ArrowRightLeft },
+  { value: "app",      label: "אפליקציה", icon: ArrowRightLeft },
 ];
 
 function BillDialog({ order, onClose }: { order: OrderWithItems; onClose: () => void }) {
   const { toast } = useToast();
   const [paymentMethod, setPaymentMethod] = useState("cash");
-  const updateOrder = useUpdateOrder();
+  const [splitCount, setSplitCount] = useState(1);
+  const [discountType, setDiscountType] = useState<"percent" | "fixed">("percent");
+  const [discountValue, setDiscountValue] = useState(0);
+  const [serviceCharge, setServiceCharge] = useState(false);
+  const [cancellingItemId, setCancellingItemId] = useState<number | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
 
+  const updateOrder = useUpdateOrder();
   const { data: menuItems = [] } = useQuery<MenuItem[]>({ queryKey: ["/api/menu/items"] });
 
-  const lineItems = order.items.map((item) => {
-    const menuItem = menuItems.find((m) => m.name === item.dishName);
-    const unitPrice = menuItem?.price ?? 0;
-    return { ...item, unitPrice, lineTotal: unitPrice * item.quantity };
+  const cancelItemMutation = useMutation({
+    mutationFn: async ({ id, reason }: { id: number; reason: string }) => {
+      const res = await apiRequest("PATCH", `/api/order-items/${id}`, { isCancelled: true, cancelReason: reason });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      toast({ title: "הפריט בוטל בהצלחה" });
+      setCancellingItemId(null);
+      setCancelReason("");
+    },
+    onError: () => toast({ title: "שגיאה בביטול הפריט", variant: "destructive" }),
   });
-  const total = lineItems.reduce((s, i) => s + i.lineTotal, 0);
+
+  const activeItems = useMemo(() => {
+    return order.items.map((item) => {
+      const menuItem = menuItems.find((m) => m.name === item.dishName);
+      const unitPrice = item.price ?? menuItem?.price ?? 0;
+      return { ...item, unitPrice, lineTotal: unitPrice * item.quantity };
+    });
+  }, [order.items, menuItems]);
+
+  const subtotal = activeItems.reduce((s, i) => i.isCancelled ? s : s + i.lineTotal, 0);
+
+  const calculatedDiscount = useMemo(() => {
+    if (discountType === "percent") {
+      return Math.round(subtotal * (discountValue / 100));
+    }
+    return discountValue * 100; // to agorot
+  }, [subtotal, discountType, discountValue]);
+
+  const serviceChargeAmount = serviceCharge ? Math.round(subtotal * 0.1) : 0;
+  const total = Math.max(0, subtotal - calculatedDiscount + serviceChargeAmount);
+  const perPerson = splitCount > 1 ? Math.round(total / splitCount) : total;
 
   const payMutation = useMutation({
     mutationFn: async () => {
@@ -221,14 +257,14 @@ function BillDialog({ order, onClose }: { order: OrderWithItems; onClose: () => 
         customerName: order.customerName ?? null,
         notes: order.notes ?? null,
         paymentMethod,
-        subtotal: total,
-        tipAmount: 0,
+        subtotal,
+        tipAmount: serviceChargeAmount,
         taxAmount: 0,
         total,
         status: "paid",
         paidAt: new Date().toISOString(),
-        items: JSON.stringify(lineItems.map((i) => ({
-          id: 0,
+        items: JSON.stringify(activeItems.filter(i => !i.isCancelled).map((i) => ({
+          id: i.id,
           name: i.dishName,
           quantity: i.quantity,
           price: i.unitPrice,
@@ -248,42 +284,189 @@ function BillDialog({ order, onClose }: { order: OrderWithItems; onClose: () => 
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-sm p-0 overflow-hidden" dir="rtl">
-        <DialogHeader className="px-5 pt-5 pb-3 border-b border-border">
+      <DialogContent className="max-w-md p-0 overflow-hidden flex flex-col max-h-[90vh]" dir="rtl">
+        <DialogHeader className="px-5 pt-5 pb-3 border-b border-border shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <Receipt className="w-5 h-5 text-primary" />
             חשבון — שולחן {order.tableNumber}
           </DialogTitle>
         </DialogHeader>
-        <div className="px-5 py-4 space-y-3">
+
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
           {/* Items */}
-          <div className="space-y-1.5">
-            {lineItems.map((item, i) => (
-              <div key={i} className="flex items-center justify-between text-sm">
-                <span className="text-foreground">{item.quantity}× {item.dishName}</span>
-                <span className={item.unitPrice ? "text-foreground font-medium" : "text-muted-foreground text-xs"}>
-                  {item.unitPrice ? `₪${(item.lineTotal / 100).toFixed(0)}` : "—"}
-                </span>
+          <div className="space-y-2">
+            {activeItems.map((item) => (
+              <div key={item.id} className="flex flex-col gap-1 py-1 border-b border-border/50 last:border-0">
+                <div className="flex items-center justify-between text-sm">
+                  <div className="flex items-center gap-2">
+                    {item.isCancelled ? (
+                      <span className="text-muted-foreground line-through">{item.quantity}× {item.dishName}</span>
+                    ) : (
+                      <>
+                        <span className="text-foreground font-medium">{item.quantity}× {item.dishName}</span>
+                        <button
+                          onClick={() => setCancellingItemId(item.id)}
+                          className="p-1 hover:bg-destructive/10 rounded text-muted-foreground hover:text-destructive transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <span className={`${item.isCancelled ? "text-muted-foreground line-through" : "text-foreground font-medium"} text-xs sm:text-sm`}>
+                    {item.unitPrice ? `₪${(item.lineTotal / 100).toFixed(0)}` : "—"}
+                  </span>
+                </div>
+
+                {cancellingItemId === item.id && (
+                  <div className="mt-2 p-2 bg-destructive/5 rounded-lg border border-destructive/20 space-y-2">
+                    <Label className="text-[10px] text-destructive uppercase font-bold tracking-wider">סיבת ביטול</Label>
+                    <Textarea
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      placeholder="למה המנה מבוטלת?"
+                      className="h-16 text-xs bg-background"
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        className="flex-1 h-8 text-xs"
+                        onClick={() => cancelItemMutation.mutate({ id: item.id, reason: cancelReason })}
+                        disabled={cancelItemMutation.isPending}
+                      >
+                        אשר ביטול
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="flex-1 h-8 text-xs"
+                        onClick={() => { setCancellingItemId(null); setCancelReason(""); }}
+                      >
+                        חזור
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {item.isCancelled && item.cancelReason && (
+                  <div className="text-[10px] text-muted-foreground italic">
+                    בוטל: {item.cancelReason}
+                  </div>
+                )}
               </div>
             ))}
           </div>
-          {/* Total */}
-          <div className="border-t border-border pt-3 flex justify-between items-center">
-            <span className="font-bold text-foreground">סה״כ לתשלום</span>
-            <span className="text-2xl font-black text-primary">₪{(total / 100).toFixed(0)}</span>
+
+          {/* Split Bill Section */}
+          <div className="pt-2 border-t border-border/40">
+            <div className="flex items-center justify-between mb-2">
+              <Label className="text-xs flex items-center gap-1.5 text-muted-foreground">
+                <Users className="w-3.5 h-3.5" /> פיצול שווה
+              </Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min="1"
+                  value={splitCount}
+                  onChange={(e) => setSplitCount(Math.max(1, parseInt(e.target.value) || 1))}
+                  className="w-16 h-8 text-center text-sm font-bold bg-background"
+                />
+              </div>
+            </div>
+            {splitCount > 1 && (
+              <div className="bg-primary/5 border border-primary/20 rounded-lg p-2 text-center">
+                <span className="text-xs text-muted-foreground">לתשלום לאדם: </span>
+                <span className="text-sm font-black text-primary">₪{(perPerson / 100).toFixed(0)}</span>
+              </div>
+            )}
           </div>
-          {/* Payment method */}
-          <div>
-            <Label className="text-xs text-muted-foreground mb-2 block">אמצעי תשלום</Label>
+
+          {/* Discount Section */}
+          <div className="pt-2 border-t border-border/40 space-y-2">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs text-muted-foreground">הנחה</Label>
+              <div className="flex items-center gap-1 bg-muted rounded-md p-0.5">
+                <button
+                  onClick={() => setDiscountType("percent")}
+                  className={`px-2 py-1 rounded text-[10px] font-bold transition-all ${discountType === "percent" ? "bg-background text-primary shadow-sm" : "text-muted-foreground"}`}
+                >
+                  %
+                </button>
+                <button
+                  onClick={() => setDiscountType("fixed")}
+                  className={`px-2 py-1 rounded text-[10px] font-bold transition-all ${discountType === "fixed" ? "bg-background text-primary shadow-sm" : "text-muted-foreground"}`}
+                >
+                  ₪
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Input
+                  type="number"
+                  min="0"
+                  value={discountValue}
+                  onChange={(e) => setDiscountValue(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="h-9 pr-7 text-left font-bold"
+                />
+                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                  {discountType === "percent" ? <Percent className="w-3.5 h-3.5" /> : "₪"}
+                </div>
+              </div>
+              {calculatedDiscount > 0 && (
+                <div className="text-xs font-medium text-destructive">
+                  -₪{(calculatedDiscount / 100).toFixed(0)}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Service Charge */}
+          <div className="pt-2 border-t border-border/40 flex items-center justify-between">
+            <Label className="text-xs text-muted-foreground">דמי שירות 10%</Label>
+            <Switch
+              checked={serviceCharge}
+              onCheckedChange={setServiceCharge}
+              className="data-[state=checked]:bg-primary"
+            />
+          </div>
+
+          {/* Calculations Summary */}
+          <div className="pt-3 border-t border-border space-y-1">
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>סיכום ביניים</span>
+              <span>₪{(subtotal / 100).toFixed(0)}</span>
+            </div>
+            {calculatedDiscount > 0 && (
+              <div className="flex justify-between text-xs text-destructive">
+                <span>הנחה</span>
+                <span>-₪{(calculatedDiscount / 100).toFixed(0)}</span>
+              </div>
+            )}
+            {serviceCharge && (
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>דמי שירות</span>
+                <span>₪{(serviceChargeAmount / 100).toFixed(0)}</span>
+              </div>
+            )}
+            <div className="pt-2 flex justify-between items-center">
+              <span className="font-bold text-foreground">סה״כ לתשלום</span>
+              <span className="text-3xl font-black text-primary">₪{(total / 100).toFixed(0)}</span>
+            </div>
+          </div>
+
+          {/* Payment Method */}
+          <div className="pt-2 border-t border-border/40">
+            <Label className="text-[10px] text-muted-foreground mb-2 block uppercase font-bold tracking-wider">אמצעי תשלום</Label>
             <div className="grid grid-cols-3 gap-2">
               {PAYMENT_METHODS.map(({ value, label, icon: Icon }) => (
                 <button
                   key={value}
                   onClick={() => setPaymentMethod(value)}
-                  data-testid={`payment-method-${value}`}
-                  className={`flex flex-col items-center gap-1 py-3 rounded-xl border text-xs font-bold transition-all ${
+                  className={`flex flex-col items-center gap-1.5 py-3 rounded-xl border text-[11px] font-black transition-all active:scale-95 ${
                     paymentMethod === value
-                      ? "bg-primary text-primary-foreground border-primary"
+                      ? "bg-primary text-primary-foreground border-primary shadow-lg shadow-primary/20"
                       : "bg-muted/40 text-muted-foreground border-border hover:border-primary/50"
                   }`}
                 >
@@ -294,20 +477,24 @@ function BillDialog({ order, onClose }: { order: OrderWithItems; onClose: () => 
             </div>
           </div>
         </div>
-        <div className="px-5 pb-5 flex gap-2">
-          <button
+
+        <DialogFooter className="px-5 pb-5 shrink-0 flex flex-row gap-2 sm:space-x-0">
+          <Button
             onClick={() => payMutation.mutate()}
-            disabled={payMutation.isPending}
+            disabled={payMutation.isPending || !paymentMethod}
+            className="flex-1 h-12 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-lg shadow-lg shadow-emerald-900/20 active:scale-95 transition-all"
             data-testid="button-confirm-payment"
-            className="flex-1 h-12 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-white font-black text-base transition-all active:scale-95 disabled:opacity-60"
           >
-            <ShieldCheck className="w-5 h-5" />
-            {payMutation.isPending ? "מעבד..." : "גבה תשלום"}
-          </button>
-          <button onClick={onClose} className="h-12 px-4 rounded-xl border border-border text-muted-foreground hover:bg-muted text-sm font-medium">
+            {payMutation.isPending ? "מעבד..." : "סגור חשבון ✓"}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={onClose}
+            className="h-12 px-6 rounded-xl border-border text-muted-foreground font-bold hover:bg-muted"
+          >
             ביטול
-          </button>
-        </div>
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

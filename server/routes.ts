@@ -207,6 +207,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           if (orderTasks.length > 0 && orderTasks.every((t) => t.status === "done")) {
             const updatedOrder = await storage.updateOrder(task.orderId, { status: "served" });
             broadcast({ type: "order_updated", order: updatedOrder });
+            broadcast({ type: "kitchen_ready", orderId: task.orderId, tableNumber: updatedOrder.tableNumber });
           }
         } catch (_) {}
       }
@@ -343,6 +344,66 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       details: `שולחן ${order.tableNumber} — ${items.length} פריטים נשלחו למטבח`,
     });
     res.json({ success: true, tasks: createdTasks });
+  });
+
+  // PATCH /api/order-items/:id — cancel item, change course, update price
+  app.patch("/api/order-items/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const allowed = ["isCancelled", "cancelReason", "course", "price", "notes", "quantity"];
+      const updates: any = {};
+      for (const key of allowed) {
+        if (req.body[key] !== undefined) updates[key] = req.body[key];
+      }
+      const item = await storage.updateOrderItem(id, updates);
+      broadcast({ type: "order_item_updated", item });
+      res.json(item);
+    } catch (err) {
+      res.status(500).json({ message: "שגיאה בעדכון פריט" });
+    }
+  });
+
+  // POST /api/orders/:id/add-items — add more items to existing order
+  app.post("/api/orders/:id/add-items", isAuthenticated, async (req: any, res) => {
+    try {
+      const orderId = Number(req.params.id);
+      const order = await storage.getOrder(orderId);
+      if (!order) return res.status(404).json({ message: "הזמנה לא נמצאה" });
+      const { items } = req.body;
+      if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ message: "חסרים פריטים" });
+      const savedItems = [];
+      const createdTasks = [];
+      for (const item of items) {
+        const saved = await storage.addOrderItem({
+          orderId,
+          dishName: item.dishName,
+          quantity: item.quantity ?? 1,
+          notes: item.notes ?? null,
+          course: item.course ?? 1,
+          price: item.price ?? null,
+        });
+        savedItems.push(saved);
+        // If order is already in kitchen, create task immediately
+        if (order.status === "cooking") {
+          const task = await storage.createTask({
+            title: `${item.dishName}${item.quantity > 1 ? ` x${item.quantity}` : ""} — שולחן ${order.tableNumber}`,
+            description: item.notes ?? undefined,
+            status: "new",
+            priority: "high",
+            category: "cook",
+            orderId,
+            createdBy: req.user.claims.sub,
+          });
+          await storage.updateOrderItem(saved.id, { taskId: task.id });
+          broadcast({ type: "task_created", task, priority: task.priority });
+          createdTasks.push(task);
+        }
+      }
+      broadcast({ type: "order_updated", order });
+      res.status(201).json({ items: savedItems, tasks: createdTasks });
+    } catch (err) {
+      res.status(500).json({ message: "שגיאה בהוספת פריטים" });
+    }
   });
 
   // ===== Messages =====

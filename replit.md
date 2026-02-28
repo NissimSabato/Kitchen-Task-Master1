@@ -5,10 +5,14 @@
 A complete full-stack Hebrew-language restaurant management platform for Luciana Kitchen. Includes KDS, POS cashier, menu management, inventory tracking, shift scheduling, maintenance logs, BI reports, smart camera dashboard, and public QR menu. UI is entirely in Hebrew with RTL layout and dark theme.
 
 **Core Features:**
-- **KDS Dashboard** – Kitchen tasks with status columns (new → in_progress → done), "crazy" priority with confetti+sound, elapsed timers
-- **Table Orders** – Order management per table with status tracking
+- **Waiter Screen** (`/waiter`) – Mobile-first touch UI: 20-table grid with status colors, fast ordering with categories+item cards, course selector (ראשונות/עיקריות/קינוחים), send to kitchen, cancel items, full bill dialog with split+discount
+- **KDS Dashboard** – Kitchen tasks with station filter (מטבח חם/סלטים/בר/קינוחים), status columns (new → in_progress → done), "crazy" priority with confetti+sound, elapsed timers, station icons on cards
+- **Kitchen→Waiter Ping** – When all tasks for an order are done: auto-marks order as "served", broadcasts `kitchen_ready` WS event, waiter screen shows orange banner + audio beep
+- **Table Orders** – Order management per table with enhanced bill dialog: split equally, discount (% or ₪), service charge toggle, cancel individual items, 3 large payment method buttons
+- **Course Ordering** – Order items tagged with course 1/2/3; stored in DB; visible in waiter screen and orders
+- **Add Items to Existing Order** – Waiter can add items mid-cooking; tasks created immediately if order is in kitchen
 - **POS Cashier** – Full point-of-sale with menu items, quantities, tip calculation, payment methods, recent orders history
-- **Menu Manager** – CRUD for categories and items, availability toggles, prices in ₪, allergens, prep time
+- **Menu Manager** – CRUD for categories and items, availability toggles, prices in ₪, allergens, prep time, station field per item (hot/cold/bar/dessert)
 - **Public QR Menu** – `/qr` — no-auth public menu for customers to scan with QR code
 - **Inventory** – Stock tracking with low-stock alerts, transaction history (add/remove/adjust), supplier management
 - **Shifts** – Weekly calendar for scheduling, navigation between weeks, shift pills with time+role
