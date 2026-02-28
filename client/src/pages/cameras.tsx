@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, forwardRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { apiRequest } from "@/lib/queryClient";
 import {
   Maximize2, Camera, Circle, Activity, Video, Plus, Trash2, Bot,
   AlertTriangle, CheckCircle, Eye, EyeOff, Upload, Bell, BellOff,
-  ShieldAlert, Sparkles, X, RefreshCw, Wifi, WifiOff
+  ShieldAlert, Sparkles, X, RefreshCw, Wifi, WifiOff, Zap
 } from "lucide-react";
 
 interface CameraFeed {
@@ -107,56 +107,75 @@ function MjpegStream({ url, cameraName }: { url: string; cameraName: string }) {
   );
 }
 
-function PhoneCameraStream() {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+const PhoneCameraStream = forwardRef<HTMLVideoElement, { onReady?: () => void }>(
+  function PhoneCameraStream({ onReady }, ref) {
+    const [error, setError] = useState<string | null>(null);
+    const [ready, setReady] = useState(false);
 
-  useEffect(() => {
-    let stream: MediaStream | null = null;
-    const start = async () => {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-          audio: false,
-        });
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          setReady(true);
+    useEffect(() => {
+      let stream: MediaStream | null = null;
+      const start = async () => {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
+            audio: false,
+          });
+          const vid = (ref as React.RefObject<HTMLVideoElement>)?.current;
+          if (vid) {
+            vid.srcObject = stream;
+            setReady(true);
+            onReady?.();
+          }
+        } catch {
+          setError("לא ניתן לגשת למצלמה — אפשר גישה בהגדרות הדפדפן");
         }
-      } catch {
-        setError("לא ניתן לגשת למצלמה — אפשר גישה בהגדרות הדפדפן");
-      }
-    };
-    start();
-    return () => { stream?.getTracks().forEach(t => t.stop()); };
-  }, []);
+      };
+      start();
+      return () => { stream?.getTracks().forEach(t => t.stop()); };
+    }, []);
 
-  if (error) {
+    if (error) {
+      return (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-3 text-center">
+          <Camera className="w-8 h-8 text-slate-600" />
+          <span className="text-xs text-slate-500">{error}</span>
+        </div>
+      );
+    }
+
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-3 text-center">
-        <Camera className="w-8 h-8 text-slate-600" />
-        <span className="text-xs text-slate-500">{error}</span>
-      </div>
+      <>
+        {!ready && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <RefreshCw className="w-6 h-6 text-slate-600 animate-spin" />
+          </div>
+        )}
+        <video
+          ref={ref}
+          autoPlay
+          playsInline
+          muted
+          className={`w-full h-full object-cover transition-opacity duration-300 ${ready ? "opacity-100" : "opacity-0"}`}
+        />
+      </>
     );
   }
+);
 
-  return (
-    <>
-      {!ready && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <RefreshCw className="w-6 h-6 text-slate-600 animate-spin" />
-        </div>
-      )}
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        muted
-        className={`w-full h-full object-cover transition-opacity duration-300 ${ready ? "opacity-100" : "opacity-0"}`}
-      />
-    </>
-  );
+const REALTIME_INTERVAL_MS = 20000; // analyze every 20 seconds
+
+function captureFrameFromVideo(video: HTMLVideoElement): string | null {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.7).split(",")[1];
+  } catch {
+    return null;
+  }
 }
 
 function CameraCard({
@@ -171,8 +190,42 @@ function CameraCard({
   analyzing: boolean;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const phoneVideoRef = useRef<HTMLVideoElement>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [realtimeActive, setRealtimeActive] = useState(false);
+  const [lastResult, setLastResult] = useState<{ status: string; summary: string } | null>(null);
+  const [phoneReady, setPhoneReady] = useState(false);
+
   const isMjpeg = camera.streamType === "mjpeg" && camera.streamUrl;
   const isPhone = camera.streamType === "phone";
+
+  // Real-time analysis loop
+  useEffect(() => {
+    if (!realtimeActive || !isPhone) return;
+
+    const runAnalysis = async () => {
+      const video = phoneVideoRef.current;
+      if (!video || !phoneReady) return;
+      const frame = captureFrameFromVideo(video);
+      if (!frame) return;
+      try {
+        const res = await fetch("/api/cameras/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imageData: frame, cameraId: camera.id, cameraName: camera.name }),
+          credentials: "include",
+        });
+        const data = await res.json();
+        setLastResult({ status: data.overallStatus, summary: data.summary });
+      } catch { /* silent */ }
+    };
+
+    runAnalysis(); // immediate first run
+    intervalRef.current = setInterval(runAnalysis, REALTIME_INTERVAL_MS);
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, [realtimeActive, isPhone, phoneReady, camera.id, camera.name]);
 
   const handleAnalyze = () => fileInputRef.current?.click();
 
@@ -188,15 +241,35 @@ function CameraCard({
     e.target.value = "";
   };
 
+  const captureAndAnalyzeNow = () => {
+    const video = phoneVideoRef.current;
+    if (!video) return;
+    const frame = captureFrameFromVideo(video);
+    if (frame) onAnalyze(camera, frame);
+  };
+
   return (
     <Card className="overflow-hidden bg-slate-950 border-slate-800 group" data-testid={`card-camera-${camera.id}`}>
       <div className="relative aspect-video bg-gradient-to-br from-slate-900 to-black flex items-center justify-center overflow-hidden">
         {isPhone ? (
-          <PhoneCameraStream />
+          <PhoneCameraStream ref={phoneVideoRef} onReady={() => setPhoneReady(true)} />
         ) : isMjpeg ? (
           <MjpegStream url={camera.streamUrl!} cameraName={camera.name} />
         ) : (
           <Camera className="w-10 h-10 text-slate-800" />
+        )}
+
+        {/* Real-time AI overlay result */}
+        {isPhone && lastResult && (
+          <div className={`absolute bottom-8 right-2 left-2 rounded-md px-2 py-1.5 text-[10px] leading-snug backdrop-blur-sm
+            ${lastResult.status === "critical" ? "bg-red-900/80 text-red-200 border border-red-700" :
+              lastResult.status === "warning"  ? "bg-orange-900/80 text-orange-200 border border-orange-700" :
+                                                  "bg-emerald-900/80 text-emerald-200 border border-emerald-700"}`}>
+            <span className="font-bold ml-1">
+              {lastResult.status === "critical" ? "⚠ " : lastResult.status === "warning" ? "⚡ " : "✓ "}
+            </span>
+            {lastResult.summary}
+          </div>
         )}
 
         <div className="absolute top-2 right-2 flex flex-col gap-1">
@@ -204,6 +277,12 @@ function CameraCard({
             <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
             REC
           </Badge>
+          {realtimeActive && (
+            <Badge className="bg-purple-700/90 border-purple-500 text-[10px] text-white flex items-center gap-1 h-5 px-1.5 animate-pulse">
+              <Bot className="w-2.5 h-2.5" />
+              AI LIVE
+            </Badge>
+          )}
         </div>
 
         <div className="absolute top-2 left-2 flex gap-1">
@@ -215,17 +294,46 @@ function CameraCard({
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </Button>
-          <Button
-            variant="ghost" size="icon"
-            className="w-7 h-7 text-amber-400/80 hover:text-amber-300 bg-black/30 hover:bg-black/60"
-            onClick={handleAnalyze}
-            disabled={analyzing}
-            title="ניתוח AI - העלה תמונה"
-            data-testid={`button-analyze-${camera.id}`}
-          >
-            {analyzing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Bot className="w-3.5 h-3.5" />}
-          </Button>
-          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+
+          {isPhone ? (
+            <>
+              {/* Real-time toggle */}
+              <Button
+                variant="ghost" size="icon"
+                className={`w-7 h-7 bg-black/30 hover:bg-black/60 ${realtimeActive ? "text-purple-400 hover:text-purple-300" : "text-slate-400 hover:text-white"}`}
+                onClick={() => setRealtimeActive(v => !v)}
+                title={realtimeActive ? "עצור ניתוח בזמן אמת" : "הפעל ניתוח AI בזמן אמת"}
+                data-testid={`button-realtime-${camera.id}`}
+              >
+                {realtimeActive ? <Zap className="w-3.5 h-3.5 fill-purple-400" /> : <Zap className="w-3.5 h-3.5" />}
+              </Button>
+              {/* Capture now */}
+              <Button
+                variant="ghost" size="icon"
+                className="w-7 h-7 text-amber-400/80 hover:text-amber-300 bg-black/30 hover:bg-black/60"
+                onClick={captureAndAnalyzeNow}
+                disabled={analyzing || !phoneReady}
+                title="נתח פריים עכשיו"
+                data-testid={`button-capture-${camera.id}`}
+              >
+                {analyzing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Bot className="w-3.5 h-3.5" />}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="ghost" size="icon"
+                className="w-7 h-7 text-amber-400/80 hover:text-amber-300 bg-black/30 hover:bg-black/60"
+                onClick={handleAnalyze}
+                disabled={analyzing}
+                title="ניתוח AI - העלה תמונה"
+                data-testid={`button-analyze-${camera.id}`}
+              >
+                {analyzing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Bot className="w-3.5 h-3.5" />}
+              </Button>
+              <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+            </>
+          )}
         </div>
 
         <div className="absolute bottom-2 right-2 left-2 flex items-end justify-between">
