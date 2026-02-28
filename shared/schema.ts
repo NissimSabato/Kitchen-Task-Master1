@@ -238,7 +238,7 @@ export const menuItems = pgTable("menu_items", {
   preparationTime: integer("preparation_time").default(15), // minutes
   allergens: text("allergens"), // comma-separated
   sortOrder: integer("sort_order").default(0),
-  station: varchar("station", { length: 20 }).notNull().default("hot"), // 'hot'|'cold'|'bar'|'dessert'
+  station: varchar("station", { length: 20 }).notNull().default("hot"), // 'hot'|'cold'|'tabun'|'salad_in'|'salad_out'
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

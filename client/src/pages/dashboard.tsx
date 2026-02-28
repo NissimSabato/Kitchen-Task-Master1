@@ -48,15 +48,16 @@ const CATEGORY_FILTERS = [
 ];
 
 const STATION_CONFIG = [
-  { value: "all",     label: "הכל",      emoji: "🍽️" },
-  { value: "hot",     label: "מטבח חם",  emoji: "🔥" },
-  { value: "cold",    label: "סלטים",    emoji: "🥗" },
-  { value: "bar",     label: "בר",        emoji: "🍷" },
-  { value: "dessert", label: "קינוחים",   emoji: "🍰" },
+  { value: "all",       label: "הכל",           emoji: "🍽️" },
+  { value: "hot",       label: "מטבח חם",        emoji: "🔥" },
+  { value: "cold",      label: "קר",             emoji: "❄️" },
+  { value: "tabun",     label: "טבון",           emoji: "🪵" },
+  { value: "salad_in",  label: "צקר פנימי",      emoji: "🥗" },
+  { value: "salad_out", label: "צקר חיצוני",     emoji: "🌿" },
 ];
 
 const STATION_EMOJI: Record<string, string> = {
-  hot: "🔥", cold: "🥗", bar: "🍷", dessert: "🍰",
+  hot: "🔥", cold: "❄️", tabun: "🪵", salad_in: "🥗", salad_out: "🌿",
 };
 
 function ElapsedTimer({ startedAt }: { startedAt: Date | string | null }) {

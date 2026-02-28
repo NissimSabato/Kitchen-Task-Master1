@@ -282,7 +282,18 @@ export default function MenuPage() {
 
                 {/* Price + availability */}
                 <div className="px-3 pb-2 flex items-center justify-between border-t border-border/50 pt-2">
-                  <span className="text-lg font-black text-primary">₪{(item.price / 100).toFixed(0)}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg font-black text-primary">₪{(item.price / 100).toFixed(0)}</span>
+                    {item.station && (
+                      <span className="text-xs bg-slate-700/60 px-1.5 py-0.5 rounded text-slate-300">
+                        {item.station === "hot"       ? "🔥 חם"
+                        : item.station === "cold"     ? "❄️ קר"
+                        : item.station === "tabun"    ? "🪵 טבון"
+                        : item.station === "salad_in" ? "🥗 צקר פנימי"
+                        :                              "🌿 צקר חיצוני"}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-muted-foreground">{item.isAvailable ? "זמין" : "לא זמין"}</span>
                     <Switch
@@ -407,8 +418,17 @@ function ItemForm({ item, categories, onSubmit, isLoading }: { item: MenuItem | 
       isAvailable: item?.isAvailable ?? true,
       preparationTime: item?.preparationTime || 15,
       allergens: item?.allergens || "",
+      station: item?.station || "hot",
     }
   });
+
+  const STATIONS = [
+    { value: "hot",       label: "🔥 מטבח חם" },
+    { value: "cold",      label: "❄️ קר" },
+    { value: "tabun",     label: "🪵 טבון" },
+    { value: "salad_in",  label: "🥗 צקר פנימי" },
+    { value: "salad_out", label: "🌿 צקר חיצוני" },
+  ];
 
   // Helper for price display (agorot to shekel for input)
   const [shekelPrice, setShekelPrice] = useState(item ? item.price / 100 : 0);
@@ -498,6 +518,28 @@ function ItemForm({ item, categories, onSubmit, isLoading }: { item: MenuItem | 
                   <SelectContent>
                     {categories.map(c => (
                       <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="station"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>תחנת מטבח</FormLabel>
+                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                  <FormControl>
+                    <SelectTrigger data-testid="select-item-station">
+                      <SelectValue placeholder="בחר תחנה" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {STATIONS.map(s => (
+                      <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

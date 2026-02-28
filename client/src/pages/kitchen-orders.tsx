@@ -10,12 +10,17 @@ import type { Order, OrderItem, Task, MenuItem } from "@shared/schema";
 type OrderWithItems = Order & { items: OrderItem[] };
 
 const STATION_FILTERS = [
-  { value: "all",     label: "הכל",       emoji: "🍽️" },
-  { value: "hot",     label: "מטבח חם",   emoji: "🔥" },
-  { value: "cold",    label: "סלטים",     emoji: "🥗" },
-  { value: "bar",     label: "בר",         emoji: "🍷" },
-  { value: "dessert", label: "קינוחים",    emoji: "🍰" },
+  { value: "all",       label: "הכל (מנהל)",    emoji: "🍽️" },
+  { value: "hot",       label: "מטבח חם",       emoji: "🔥" },
+  { value: "cold",      label: "קר",            emoji: "❄️" },
+  { value: "tabun",     label: "טבון",          emoji: "🪵" },
+  { value: "salad_in",  label: "צקר פנימי",     emoji: "🥗" },
+  { value: "salad_out", label: "צקר חיצוני",    emoji: "🌿" },
 ];
+
+const STATION_EMOJI: Record<string, string> = {
+  hot: "🔥", cold: "❄️", tabun: "🪵", salad_in: "🥗", salad_out: "🌿",
+};
 
 const COURSE_LABELS: Record<number, string> = { 1: "ר׳", 2: "ע׳", 3: "ק׳" };
 const COURSE_FULL: Record<number, string>   = { 1: "ראשונות", 2: "עיקריות", 3: "קינוחים" };
@@ -49,11 +54,15 @@ function BonItem({
   task,
   onAdvance,
   isPending,
+  itemStation,
+  showStation,
 }: {
   item: OrderItem;
   task: Task | undefined;
   onAdvance: () => void;
   isPending: boolean;
+  itemStation?: string;
+  showStation?: boolean;
 }) {
   if (item.isCancelled) {
     return (
@@ -68,9 +77,10 @@ function BonItem({
 
   const isDone       = task?.status === "done";
   const isInProgress = task?.status === "in_progress";
+  const stationEmoji = itemStation ? (STATION_EMOJI[itemStation] ?? "🍽️") : undefined;
 
   return (
-    <div className={`flex items-center gap-2 py-1.5 px-2 rounded transition-colors
+    <div className={`flex items-center gap-2 py-1.5 px-2 rounded transition-all duration-200
       ${isDone       ? "bg-emerald-950/50 opacity-60"
       : isInProgress ? "bg-orange-950/60 border-r-2 border-orange-500"
       :                "bg-slate-800/40"
@@ -92,6 +102,11 @@ function BonItem({
           {(item.course ?? 1) > 1 && (
             <span className="text-xs font-mono text-slate-400 border border-slate-600 px-1 rounded">
               {COURSE_LABELS[item.course ?? 1]}
+            </span>
+          )}
+          {showStation && stationEmoji && (
+            <span className="text-xs bg-slate-700/60 px-1 rounded text-slate-400" title={itemStation}>
+              {stationEmoji}
             </span>
           )}
         </div>
@@ -144,11 +159,9 @@ function BonCard({
     onError: () => toast({ title: "שגיאה בעדכון", variant: "destructive" }),
   });
 
-  const isHotStation = stationFilter === "all" || stationFilter === "hot";
-
   const activeItems = order.items.filter(i => !i.isCancelled);
 
-  const visibleItems = isHotStation
+  const visibleItems = stationFilter === "all"
     ? order.items
     : order.items.filter(i => {
         const station = stationMap.get(i.dishName) ?? "hot";
@@ -218,6 +231,7 @@ function BonCard({
                   <div className="space-y-0.5">
                     {courseItems.map(item => {
                       const task = tasks.find(t => t.id === item.taskId);
+                      const iStation = stationMap.get(item.dishName) ?? "hot";
                       return (
                         <BonItem
                           key={item.id}
@@ -225,6 +239,8 @@ function BonCard({
                           task={task}
                           onAdvance={() => task && taskMutation.mutate({ taskId: task.id, currentStatus: task.status })}
                           isPending={taskMutation.isPending}
+                          itemStation={iStation}
+                          showStation={stationFilter === "all"}
                         />
                       );
                     })}
@@ -234,6 +250,7 @@ function BonCard({
             })
           : visibleItems.map(item => {
               const task = tasks.find(t => t.id === item.taskId);
+              const iStation = stationMap.get(item.dishName) ?? "hot";
               return (
                 <BonItem
                   key={item.id}
@@ -241,6 +258,8 @@ function BonCard({
                   task={task}
                   onAdvance={() => task && taskMutation.mutate({ taskId: task.id, currentStatus: task.status })}
                   isPending={taskMutation.isPending}
+                  itemStation={iStation}
+                  showStation={stationFilter === "all"}
                 />
               );
             })
@@ -251,8 +270,8 @@ function BonCard({
       <div className="border-t border-dashed border-slate-700/60 px-3 py-1.5 bg-slate-900/50 flex items-center justify-between">
         <span className="text-xs font-mono text-slate-500">
           {doneCount}/{totalCount} מנות
-          {!isHotStation && visibleItems.length < activeItems.length && (
-            <span className="mr-2 text-slate-600">({activeItems.length - visibleItems.length} בתחנות אחרות)</span>
+          {stationFilter !== "all" && visibleItems.length < activeItems.length && (
+            <span className="mr-2 text-slate-600">+{activeItems.length - visibleItems.length} תחנות אחרות</span>
           )}
         </span>
         {allDone && (
