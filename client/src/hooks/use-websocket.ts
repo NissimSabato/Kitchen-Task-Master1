@@ -45,6 +45,7 @@ export function useWebSocket() {
           case "task_updated":
           case "task_deleted":
             qc.invalidateQueries({ queryKey: ["/api/tasks"] });
+            qc.invalidateQueries({ queryKey: ["/api/orders"] });
             break;
           case "new_message":
             qc.invalidateQueries({ queryKey: ["/api/messages"] });
@@ -68,6 +69,7 @@ export function useWebSocket() {
           case "order_updated":
           case "order_deleted":
             qc.invalidateQueries({ queryKey: ["/api/orders"] });
+            qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
             break;
           case "menu_updated":
             qc.invalidateQueries({ queryKey: ["/api/menu/categories"] });

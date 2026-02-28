@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useOrders, useCreateOrder, useUpdateOrder, useDeleteOrder, useSendToKitchen, type OrderWithItems } from "@/hooks/use-orders";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -9,14 +10,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import {
-  ClipboardList, Plus, Trash2, ChefHat, Send, CheckCircle2,
-  Table2, X, UtensilsCrossed, Clock, Utensils, Minus
+  ClipboardList, Plus, Trash2, Send, CheckCircle2,
+  X, UtensilsCrossed, Clock, Utensils, Minus,
+  Receipt, Banknote, CreditCard, ArrowRightLeft, ShieldCheck
 } from "lucide-react";
-import { format } from "date-fns";
 import type { MenuItem, MenuCategory } from "@shared/schema";
+import { format } from "date-fns";
 
 type OrderStatus = "open" | "cooking" | "served" | "closed";
 
@@ -191,11 +194,131 @@ function NewOrderDialog({ open, onClose }: { open: boolean; onClose: () => void 
   );
 }
 
+const PAYMENT_METHODS = [
+  { value: "cash",     label: "מזומן",    icon: Banknote },
+  { value: "card",     label: "כרטיס",    icon: CreditCard },
+  { value: "transfer", label: "העברה",    icon: ArrowRightLeft },
+];
+
+function BillDialog({ order, onClose }: { order: OrderWithItems; onClose: () => void }) {
+  const { toast } = useToast();
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const updateOrder = useUpdateOrder();
+
+  const { data: menuItems = [] } = useQuery<MenuItem[]>({ queryKey: ["/api/menu/items"] });
+
+  const lineItems = order.items.map((item) => {
+    const menuItem = menuItems.find((m) => m.name === item.dishName);
+    const unitPrice = menuItem?.price ?? 0;
+    return { ...item, unitPrice, lineTotal: unitPrice * item.quantity };
+  });
+  const total = lineItems.reduce((s, i) => s + i.lineTotal, 0);
+
+  const payMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/pos/orders", {
+        tableNumber: String(order.tableNumber),
+        customerName: order.customerName ?? null,
+        notes: order.notes ?? null,
+        paymentMethod,
+        subtotal: total,
+        tipAmount: 0,
+        taxAmount: 0,
+        total,
+        status: "paid",
+        paidAt: new Date().toISOString(),
+        items: JSON.stringify(lineItems.map((i) => ({
+          id: 0,
+          name: i.dishName,
+          quantity: i.quantity,
+          price: i.unitPrice,
+        }))),
+      });
+      if (!res.ok) throw new Error("שגיאה ביצירת חשבון");
+      await res.json();
+      queryClient.invalidateQueries({ queryKey: ["/api/pos/orders"] });
+    },
+    onSuccess: () => {
+      updateOrder.mutate({ id: order.id, status: "closed" });
+      toast({ title: `✅ תשלום בוצע! שולחן ${order.tableNumber} — ₪${(total / 100).toFixed(0)}` });
+      onClose();
+    },
+    onError: () => toast({ title: "שגיאה בעיבוד התשלום", variant: "destructive" }),
+  });
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-sm p-0 overflow-hidden" dir="rtl">
+        <DialogHeader className="px-5 pt-5 pb-3 border-b border-border">
+          <DialogTitle className="flex items-center gap-2">
+            <Receipt className="w-5 h-5 text-primary" />
+            חשבון — שולחן {order.tableNumber}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="px-5 py-4 space-y-3">
+          {/* Items */}
+          <div className="space-y-1.5">
+            {lineItems.map((item, i) => (
+              <div key={i} className="flex items-center justify-between text-sm">
+                <span className="text-foreground">{item.quantity}× {item.dishName}</span>
+                <span className={item.unitPrice ? "text-foreground font-medium" : "text-muted-foreground text-xs"}>
+                  {item.unitPrice ? `₪${(item.lineTotal / 100).toFixed(0)}` : "—"}
+                </span>
+              </div>
+            ))}
+          </div>
+          {/* Total */}
+          <div className="border-t border-border pt-3 flex justify-between items-center">
+            <span className="font-bold text-foreground">סה״כ לתשלום</span>
+            <span className="text-2xl font-black text-primary">₪{(total / 100).toFixed(0)}</span>
+          </div>
+          {/* Payment method */}
+          <div>
+            <Label className="text-xs text-muted-foreground mb-2 block">אמצעי תשלום</Label>
+            <div className="grid grid-cols-3 gap-2">
+              {PAYMENT_METHODS.map(({ value, label, icon: Icon }) => (
+                <button
+                  key={value}
+                  onClick={() => setPaymentMethod(value)}
+                  data-testid={`payment-method-${value}`}
+                  className={`flex flex-col items-center gap-1 py-3 rounded-xl border text-xs font-bold transition-all ${
+                    paymentMethod === value
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-muted/40 text-muted-foreground border-border hover:border-primary/50"
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="px-5 pb-5 flex gap-2">
+          <button
+            onClick={() => payMutation.mutate()}
+            disabled={payMutation.isPending}
+            data-testid="button-confirm-payment"
+            className="flex-1 h-12 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-white font-black text-base transition-all active:scale-95 disabled:opacity-60"
+          >
+            <ShieldCheck className="w-5 h-5" />
+            {payMutation.isPending ? "מעבד..." : "גבה תשלום"}
+          </button>
+          <button onClick={onClose} className="h-12 px-4 rounded-xl border border-border text-muted-foreground hover:bg-muted text-sm font-medium">
+            ביטול
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function OrderCard({ order }: { order: OrderWithItems }) {
   const updateOrder = useUpdateOrder();
   const deleteOrder = useDeleteOrder();
   const sendToKitchen = useSendToKitchen();
   const { toast } = useToast();
+  const [showBill, setShowBill] = useState(false);
   const cfg = STATUS_CONFIG[order.status as OrderStatus] ?? STATUS_CONFIG.open;
 
   const handleSendToKitchen = () => {
@@ -207,77 +330,88 @@ function OrderCard({ order }: { order: OrderWithItems }) {
   };
 
   const handleServed = () => updateOrder.mutate({ id: order.id, status: "served" });
-  const handleClose = () => updateOrder.mutate({ id: order.id, status: "closed" });
 
   return (
-    <Card className={`p-4 border ${cfg.bg} ${cfg.border}`} data-testid={`order-card-${order.id}`}>
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="font-black text-foreground text-lg">שולחן {order.tableNumber}</span>
-            <Badge className={`text-xs ${cfg.color} bg-transparent border border-current`}>{cfg.label}</Badge>
+    <>
+      {showBill && <BillDialog order={order} onClose={() => setShowBill(false)} />}
+      <Card className={`border ${cfg.bg} ${cfg.border} overflow-hidden`} data-testid={`order-card-${order.id}`}>
+        {/* Status stripe at top */}
+        <div className={`h-1 w-full ${
+          order.status === "open" ? "bg-blue-500" :
+          order.status === "cooking" ? "bg-orange-500" :
+          order.status === "served" ? "bg-emerald-500" : "bg-slate-600"
+        }`} />
+        <div className="p-4">
+          <div className="flex items-start justify-between gap-2 mb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-black text-foreground text-xl">שולחן {order.tableNumber}</span>
+                <Badge className={`text-xs ${cfg.color} bg-transparent border border-current`}>{cfg.label}</Badge>
+              </div>
+              {order.customerName && (
+                <div className="text-xs text-muted-foreground mt-0.5">{order.customerName}</div>
+              )}
+              <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+                <Clock className="w-3 h-3" /> {formatTime(order.createdAt)}
+              </div>
+            </div>
+            <button onClick={() => deleteOrder.mutate(order.id)} className="shrink-0 p-1" data-testid={`button-delete-order-${order.id}`}>
+              <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
+            </button>
           </div>
-          {order.customerName && (
-            <div className="text-xs text-muted-foreground mt-0.5">{order.customerName}</div>
+
+          {/* Items */}
+          <div className="space-y-1.5 mb-3">
+            {order.items.map((item, i) => (
+              <div key={item.id ?? i} className="flex items-center gap-2 text-sm">
+                <span className="w-6 h-6 rounded-full bg-primary/20 text-primary text-xs font-black flex items-center justify-center shrink-0">
+                  {item.quantity}
+                </span>
+                <span className="text-foreground flex-1">{item.dishName}</span>
+                {item.notes && <span className="text-xs text-muted-foreground truncate max-w-[80px]">({item.notes})</span>}
+                {item.taskId && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+              </div>
+            ))}
+          </div>
+
+          {order.notes && (
+            <div className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-2 mb-3">
+              💬 {order.notes}
+            </div>
           )}
-          <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-            <Clock className="w-3 h-3" /> {formatTime(order.createdAt)}
-          </div>
+
+          {/* Actions */}
+          {order.status === "open" && (
+            <button
+              className="w-full h-12 flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-600 rounded-xl text-white font-bold text-sm transition-all active:scale-95"
+              onClick={handleSendToKitchen}
+              disabled={sendToKitchen.isPending}
+              data-testid={`button-send-kitchen-${order.id}`}
+            >
+              <Send className="w-4 h-4" /> {sendToKitchen.isPending ? "שולח..." : "שלח למטבח"}
+            </button>
+          )}
+          {order.status === "cooking" && (
+            <button
+              className="w-full h-12 flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-600 rounded-xl text-white font-bold text-sm transition-all active:scale-95"
+              onClick={handleServed}
+              data-testid={`button-served-${order.id}`}
+            >
+              <CheckCircle2 className="w-4 h-4" /> סמן כהוגש
+            </button>
+          )}
+          {order.status === "served" && (
+            <button
+              className="w-full h-12 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-white font-black text-base transition-all active:scale-95"
+              onClick={() => setShowBill(true)}
+              data-testid={`button-bill-${order.id}`}
+            >
+              <Receipt className="w-5 h-5" /> חשבון
+            </button>
+          )}
         </div>
-        <button onClick={() => deleteOrder.mutate(order.id)} className="shrink-0" data-testid={`button-delete-order-${order.id}`}>
-          <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive" />
-        </button>
-      </div>
-
-      {/* Items */}
-      <div className="space-y-1 mb-3">
-        {order.items.map((item, i) => (
-          <div key={item.id ?? i} className="flex items-center gap-2 text-sm">
-            <span className="w-6 h-6 rounded-full bg-primary/20 text-primary text-xs font-bold flex items-center justify-center shrink-0">
-              {item.quantity}
-            </span>
-            <span className="text-foreground">{item.dishName}</span>
-            {item.notes && <span className="text-xs text-muted-foreground">({item.notes})</span>}
-            {item.taskId && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mr-auto" />}
-          </div>
-        ))}
-      </div>
-
-      {order.notes && (
-        <div className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-2 mb-3">
-          💬 {order.notes}
-        </div>
-      )}
-
-      {/* Actions */}
-      {order.status === "open" && (
-        <button
-          className="w-full h-11 mt-1 flex items-center justify-center gap-2 bg-orange-700 hover:bg-orange-600 rounded-lg text-white font-bold text-sm transition-all active:scale-95"
-          onClick={handleSendToKitchen}
-          disabled={sendToKitchen.isPending}
-          data-testid={`button-send-kitchen-${order.id}`}
-        >
-          <Send className="w-4 h-4" /> {sendToKitchen.isPending ? "שולח..." : "שלח למטבח"}
-        </button>
-      )}
-      {order.status === "cooking" && (
-        <button
-          className="w-full h-11 mt-1 flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-600 rounded-lg text-white font-bold text-sm transition-all active:scale-95"
-          onClick={handleServed}
-          data-testid={`button-served-${order.id}`}
-        >
-          <CheckCircle2 className="w-4 h-4" /> סמן כהוגש
-        </button>
-      )}
-      {order.status === "served" && (
-        <button
-          className="w-full h-10 mt-1 flex items-center justify-center gap-2 bg-muted hover:bg-muted/80 rounded-lg text-muted-foreground font-medium text-sm transition-all border border-border"
-          onClick={handleClose}
-        >
-          סגור הזמנה
-        </button>
-      )}
-    </Card>
+      </Card>
+    </>
   );
 }
 

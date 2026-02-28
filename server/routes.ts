@@ -198,6 +198,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
       const task = await storage.updateTask(Number(req.params.id), updates);
       broadcast({ type: "task_updated", task });
+
+      // Auto-mark order as "served" when all its kitchen tasks are done
+      if (updates.status === "done" && task.orderId) {
+        try {
+          const allOrderTasks = await storage.getTasks();
+          const orderTasks = allOrderTasks.filter((t) => t.orderId === task.orderId);
+          if (orderTasks.length > 0 && orderTasks.every((t) => t.status === "done")) {
+            const updatedOrder = await storage.updateOrder(task.orderId, { status: "served" });
+            broadcast({ type: "order_updated", order: updatedOrder });
+          }
+        } catch (_) {}
+      }
+
       res.json(task);
     } catch (err) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
@@ -1007,7 +1020,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.patch("/api/supplier-orders/:id", isAuthenticated, async (req, res) => {
     try {
-      const id = parseInt(req.params.id);
+      const id = parseInt(req.params.id as string);
       const updates: any = { ...req.body };
       if (updates.status === "received" && !updates.receivedAt) updates.receivedAt = new Date();
       const [updated] = await db.update(supplierOrders).set(updates).where(eq(supplierOrders.id, id)).returning();
@@ -1017,7 +1030,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.delete("/api/supplier-orders/:id", isAuthenticated, async (req, res) => {
     try {
-      const id = parseInt(req.params.id);
+      const id = parseInt(req.params.id as string);
       await db.delete(supplierOrders).where(eq(supplierOrders.id, id));
       res.json({ ok: true });
     } catch (e: any) { res.status(500).json({ message: e.message }); }
