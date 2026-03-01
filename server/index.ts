@@ -64,9 +64,11 @@ app.use((req, res, next) => {
   const orig = res.json.bind(res);
   res.json = function (body: any, ...args: any[]) { cap = body; return orig(body, ...args); };
   res.on("finish", () => {
-    if (p.startsWith("/api")) {
+    const isApi = p.startsWith("/api");
+    const isHealth = p === "/" || p === "/health" || p === "/ping";
+    if (isApi || isHealth) {
       let line = `${req.method} ${p} ${res.statusCode} in ${Date.now() - start}ms`;
-      if (cap) line += ` :: ${JSON.stringify(cap)}`;
+      if (cap && isApi) line += ` :: ${JSON.stringify(cap)}`;
       log(line);
     }
   });
