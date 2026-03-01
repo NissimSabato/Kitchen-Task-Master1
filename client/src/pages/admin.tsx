@@ -1643,13 +1643,15 @@ function TableMapEditor() {
   const [selected, setSelected] = useState<number | null>(null);
   const [dragging, setDragging] = useState<{ localId: number; startX: number; startY: number } | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const initializedRef = useRef(false);
 
   const { data: dbTables = [], isLoading } = useQuery<any[]>({
     queryKey: ["/api/restaurant-tables"],
   });
 
   useEffect(() => {
-    if (dbTables.length > 0 && localTables.length === 0) {
+    if (!initializedRef.current && dbTables.length > 0) {
+      initializedRef.current = true;
       setLocalTables(dbTables.map(t => ({ ...t, localId: nextLocalId() })));
     }
   }, [dbTables]);
