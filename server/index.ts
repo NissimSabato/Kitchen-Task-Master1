@@ -3,12 +3,9 @@ import { createServer } from "http";
 import path from "path";
 import fs from "fs";
 
-// ─── Paths — use process.cwd() which works in both ESM (tsx dev) and CJS (esbuild prod)
-// esbuild doesn't support import.meta.url in CJS output, so we avoid it entirely.
 const distPublic = path.join(process.cwd(), "dist", "public");
 const isProduction = process.env.NODE_ENV === "production";
 
-// ─── Pre-load index.html synchronously into memory ───────────────────────────
 let indexHtml = `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Luciana Kitchen</title></head><body><div id="root"></div></body></html>`;
 try {
   const p = path.join(distPublic, "index.html");
@@ -22,24 +19,43 @@ export function log(message: string, source = "express") {
   console.log(`${t} [${source}] ${message}`);
 }
 
-// ─── Raw HTTP server — health check at TCP level, before Express ─────────────
-// GET / and GET /health respond 200 immediately, bypassing all middleware.
-// This guarantees health checks pass regardless of async setup state.
-const httpServer = createServer((req, res) => {
-  const url = req.url ?? "/";
-
-  if (req.method === "GET" && (url === "/" || url === "/health" || url.startsWith("/health?"))) {
-    const isHealth = url.startsWith("/health");
+// ─── Raw request handler (health checks + Express delegation) ─────────────────
+function rawHandler(req: any, res: any) {
+  const url = (req.url ?? "/") as string;
+  if (req.method === "GET" && (url === "/" || url === "/health" || url.startsWith("/health?") || url === "/ping")) {
+    const isJson = url.startsWith("/health") || url === "/ping";
     res.writeHead(200, {
-      "Content-Type": isHealth ? "application/json" : "text/html; charset=utf-8",
+      "Content-Type": isJson ? "application/json" : "text/html; charset=utf-8",
       "Cache-Control": "no-cache, no-store, must-revalidate",
     });
-    res.end(isHealth ? JSON.stringify({ status: "ok", ts: Date.now() }) : indexHtml);
+    res.end(isJson ? JSON.stringify({ status: "ok", ts: Date.now() }) : indexHtml);
     return;
   }
-
   (app as any)(req, res);
-});
+}
+
+// ─── HTTP Server ──────────────────────────────────────────────────────────────
+// In production, startup.cjs pre-starts the server and responds 200 to health
+// checks IMMEDIATELY (before this heavy bundle finishes loading). Once loaded,
+// we register our handler with that pre-started server.
+// In development (tsx), we create the server ourselves.
+
+const preServer = (global as any).__preServer as ReturnType<typeof createServer> | undefined;
+const setHandler = (global as any).__setHandler as ((fn: typeof rawHandler) => void) | undefined;
+
+let httpServer: ReturnType<typeof createServer>;
+
+if (preServer && setHandler) {
+  httpServer = preServer;
+  setHandler(rawHandler);
+  log("connected to pre-started server");
+} else {
+  httpServer = createServer(rawHandler);
+  const port = parseInt(process.env.PORT || "5000", 10);
+  httpServer.listen({ port, host: "0.0.0.0", reusePort: true }, () => {
+    log(`serving on port ${port}`);
+  });
+}
 
 // ─── Express middleware ───────────────────────────────────────────────────────
 app.use(express.json({
@@ -64,18 +80,12 @@ app.use((req, res, next) => {
   next();
 });
 
-// ─── Start listening IMMEDIATELY ─────────────────────────────────────────────
-const port = parseInt(process.env.PORT || "5000", 10);
-httpServer.listen({ port, host: "0.0.0.0", reusePort: true }, () => {
-  log(`serving on port ${port}`);
-});
-
-// ─── Process stability handlers ───────────────────────────────────────────────
+// ─── Process stability ────────────────────────────────────────────────────────
 process.on("uncaughtException", (err) => console.error("[FATAL] Uncaught exception:", err));
 process.on("unhandledRejection", (r) => console.error("[FATAL] Unhandled rejection:", r));
 process.on("SIGTERM", () => { log("SIGTERM received"); process.exit(0); });
 
-// ─── Async setup — server already listening when this runs ────────────────────
+// ─── Async setup ─────────────────────────────────────────────────────────────
 (async () => {
   try {
     const { setupAuth } = await import("./replit_integrations/auth/replitAuth");
