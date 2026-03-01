@@ -2,7 +2,6 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useUsers } from "@/hooks/use-users";
 import { useConversation, useSendMessage, useMarkRead, useUnreadCounts } from "@/hooks/use-messages";
 import { useAuth } from "@/hooks/use-auth";
-import { useWebSocket } from "@/hooks/use-websocket";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -48,7 +47,6 @@ async function resizeImageToBase64(file: File, maxWidth = 1024): Promise<string>
 
 export default function Chat() {
   const { user: me } = useAuth();
-  useWebSocket();
   const { data: users, isLoading: usersLoading } = useUsers();
   const { data: unreadCounts = {} } = useUnreadCounts();
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);

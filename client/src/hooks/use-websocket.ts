@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
+import { toast } from "@/hooks/use-toast";
 
 function playCrazyAlert() {
   try {
@@ -28,6 +29,7 @@ export function useWebSocket() {
   const qc = useQueryClient();
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const connect = useCallback(() => {
     if (!user?.id) return;
@@ -49,6 +51,7 @@ export function useWebSocket() {
             break;
           case "new_message":
             qc.invalidateQueries({ queryKey: ["/api/messages"] });
+            qc.invalidateQueries({ queryKey: ["/api/messages/unread-all"] });
             qc.invalidateQueries({ queryKey: ["/api/notifications"] });
             break;
           case "notification":
@@ -106,15 +109,45 @@ export function useWebSocket() {
           case "order_item_updated":
             qc.invalidateQueries({ queryKey: ["/api/orders"] });
             break;
+          case "broadcast":
+            toast({
+              title: "📢 הודעה מהמנהל",
+              description: msg.text || msg.message || "",
+              duration: 8000,
+            });
+            break;
+          case "announcement":
+            toast({
+              title: msg.title || "הכרזה",
+              description: msg.body || msg.message || "",
+              duration: 10000,
+            });
+            break;
+          case "camera_alert":
+            toast({
+              title: "🚨 התראת מצלמה",
+              description: msg.alerts?.[0]?.description || msg.message || "נזהה אירוע חשוד",
+              variant: "destructive",
+              duration: 10000,
+            });
+            qc.invalidateQueries({ queryKey: ["/api/cameras/alerts"] });
+            break;
         }
       } catch (_) {}
     };
 
     ws.onopen = () => {
       if (reconnectRef.current) clearTimeout(reconnectRef.current);
+      if (pingRef.current) clearInterval(pingRef.current);
+      pingRef.current = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "ping" }));
+        }
+      }, 30000);
     };
 
     ws.onclose = () => {
+      if (pingRef.current) clearInterval(pingRef.current);
       reconnectRef.current = setTimeout(connect, 3000);
     };
 
@@ -125,6 +158,7 @@ export function useWebSocket() {
     connect();
     return () => {
       if (reconnectRef.current) clearTimeout(reconnectRef.current);
+      if (pingRef.current) clearInterval(pingRef.current);
       wsRef.current?.close();
     };
   }, [connect]);

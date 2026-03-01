@@ -111,7 +111,7 @@ export default function PosCashier() {
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const tipAmount = tipPercent 
     ? Math.round(subtotal * (tipPercent / 100)) 
-    : (parseInt(customTip) * 100 || 0);
+    : (Math.round(parseFloat(customTip) * 100) || 0);
   const total = subtotal + tipAmount;
 
   const handleCheckout = () => {

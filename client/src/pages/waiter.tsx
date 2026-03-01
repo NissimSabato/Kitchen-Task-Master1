@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
-import { useWebSocket } from "@/hooks/use-websocket";
 import { useOrders, useSendToKitchen, type OrderWithItems } from "@/hooks/use-orders";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -227,7 +226,6 @@ function BillDialog({ order, onClose }: { order: OrderWithItems; onClose: () => 
 export default function WaiterPage() {
   const { user } = useAuth();
   const { toast } = useToast();
-  useWebSocket();
   const [now, setNow] = useState(new Date());
   const [kitchenReadyTable, setKitchenReadyTable] = useState<number | null>(null);
   const [waiterCalledTable, setWaiterCalledTable] = useState<number | null>(null);

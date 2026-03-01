@@ -135,8 +135,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // ===== Profile =====
   app.put("/api/profile", isAuthenticated, async (req: any, res) => {
     const userId = req.user.claims.sub;
-    const { firstName, lastName, profileImageUrl } = req.body;
-    const updated = await storage.updateUser(userId, { firstName, lastName, profileImageUrl });
+    const { firstName, lastName, email, profileImageUrl } = req.body;
+    const updated = await storage.updateUser(userId, { firstName, lastName, email, profileImageUrl });
     broadcast({ type: "user_updated", user: updated });
     res.json(updated);
   });
@@ -796,6 +796,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.post("/api/inventory/transactions", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
     const tx = await storage.createInventoryTransaction({ ...req.body, createdBy: req.user.claims.sub });
     broadcast({ type: "inventory_updated" });
     res.json(tx);
@@ -948,18 +950,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.post("/api/cameras", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
     const feed = await storage.createCameraFeed(req.body);
     broadcast({ type: "cameras_updated" });
     res.json(feed);
   });
 
   app.put("/api/cameras/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
     const feed = await storage.updateCameraFeed(Number(req.params.id), req.body);
     broadcast({ type: "cameras_updated" });
     res.json(feed);
   });
 
   app.delete("/api/cameras/:id", isAuthenticated, async (req: any, res) => {
+    const currentUser = await storage.getUser(req.user.claims.sub);
+    if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
     await storage.deleteCameraFeed(Number(req.params.id));
     broadcast({ type: "cameras_updated" });
     res.json({ ok: true });
@@ -1015,7 +1023,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 אם הכל תקין, החזר alerts: [] ו-overallStatus: "ok".`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-5.2",
+        model: "gpt-4o",
         messages: [
           {
             role: "user",
@@ -1036,7 +1044,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       });
 
       const content = response.choices[0]?.message?.content || "{}";
-      const result = JSON.parse(content);
+      let result: any;
+      try {
+        result = JSON.parse(content);
+      } catch {
+        return res.status(500).json({ message: "ניתוח AI נכשל — תגובה לא תקינה מהמודל" });
+      }
 
       // Save alerts to DB
       const savedAlerts = [];
@@ -1127,6 +1140,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.put("/api/restaurant-tables", isAuthenticated, async (req: any, res) => {
     try {
+      const currentUser = await storage.getUser(req.user.claims.sub);
+      if (!isAdmin(currentUser)) return res.status(403).json({ message: "Forbidden" });
       const tables = req.body;
       if (!Array.isArray(tables)) return res.status(400).json({ message: "Expected array" });
       const saved = await storage.saveRestaurantLayout(tables);
