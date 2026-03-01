@@ -14,7 +14,6 @@ type OrderWithItems = Order & { items: OrderItem[] };
 // ─── Station config ───────────────────────────────────────────────────────────
 
 const STATIONS = [
-  { value: "all",       label: "הכל",           emoji: "🍽️", color: "from-slate-700 to-slate-800",    border: "border-slate-600",   text: "text-slate-100"  },
   { value: "hot",       label: "מטבח חם",        emoji: "🔥", color: "from-red-950 to-orange-950",     border: "border-orange-700",  text: "text-orange-100" },
   { value: "cold",      label: "קר",             emoji: "❄️", color: "from-sky-950 to-blue-950",       border: "border-sky-700",     text: "text-sky-100"    },
   { value: "tabun",     label: "טבון",           emoji: "🪵", color: "from-amber-950 to-yellow-950",   border: "border-amber-700",   text: "text-amber-100"  },
@@ -479,7 +478,7 @@ function StationView({
   stationMap: Map<string, string>;
   onBack: () => void;
 }) {
-  const cfg = STATION_MAP[station] ?? STATION_MAP.all;
+  const cfg = STATION_MAP[station] ?? STATIONS[0];
   const isExpediter = EXPEDITER_STATIONS.has(station);
   const { toast } = useToast();
 
