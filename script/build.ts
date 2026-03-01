@@ -1,6 +1,6 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile } from "fs/promises";
+import { rm, readFile, rename, mkdir } from "fs/promises";
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times
@@ -37,6 +37,14 @@ async function buildAll() {
 
   console.log("building client...");
   await viteBuild();
+
+  // Move frontend from dist/public → dist/client so that Replit's
+  // publicDir = "dist/public" points to an empty directory and forces
+  // true VM deployment instead of CDN/Autoscale mode.
+  console.log("relocating client assets to dist/client...");
+  await rename("dist/public", "dist/client");
+  // Leave dist/public as an empty dir so the publicDir setting doesn't error
+  await mkdir("dist/public", { recursive: true });
 
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));

@@ -5,7 +5,7 @@ import fs from "fs";
 
 // ─── Paths — use process.cwd() which works in both ESM (tsx dev) and CJS (esbuild prod)
 // esbuild doesn't support import.meta.url in CJS output, so we avoid it entirely.
-const distPublic = path.join(process.cwd(), "dist", "public");
+const distPublic = path.join(process.cwd(), "dist", "client");
 const isProduction = process.env.NODE_ENV === "production";
 
 // ─── Pre-load index.html synchronously into memory ───────────────────────────
