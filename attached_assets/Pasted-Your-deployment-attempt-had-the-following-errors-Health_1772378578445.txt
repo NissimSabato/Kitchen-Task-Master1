@@ -1,0 +1,69 @@
+Your deployment attempt had the following errors:
+Health checks are timing out because async setup (auth, routes, static serving) completes AFTER the health check endpoints are registered, but heavy dependencies cause delays
+The root endpoint '/' immediately sends HTML but may be responding before static assets are properly configured in production
+Build warnings indicate import.meta.dirname issues in vite.config.ts due to CommonJS output format, though this doesn't block the deployment
+Agent suggestions
+app.get("/", (_req, res) => {
+  res.status(200).send(indexHtml);
+});
+app.get("/", (_req, res) => {
+  res.status(200).send(indexHtml);
+});
+
+// Ensure async setup completes quickly
+const setupPromise = (async () => {
+// ─── Async setup ─────────────────────────────────────────────────────────────
+(async () => {
+  try {
+    const { setupAuth } = await import("./replit_integrations/auth/replitAuth");
+    await setupAuth(app);
+    log("Auth setup complete");
+  } catch (err) {
+    console.error("Auth setup error (continuing):", err);
+  }
+// ─── Async setup ─────────────────────────────────────────────────────────────
+let setupComplete = false;
+(async () => {
+  try {
+    const { setupAuth } = await import("./replit_integrations/auth/replitAuth");
+    await setupAuth(app);
+    log("Auth setup complete");
+  } catch (err) {
+    console.error("Auth setup error (continuing):", err);
+  }
+  log("Application fully initialized");
+})();
+  setupComplete = true;
+  log("Application fully initialized");
+})().catch(err => {
+  console.error("Fatal setup error:", err);
+  process.exit(1);
+});
+  try {
+    const { setupAuth } = await import("./replit_integrations/auth/replitAuth");
+    await setupAuth(app);
+    log("Auth setup complete");
+  } catch (err) {
+    console.error("Auth setup error (continuing):", err);
+  }
+
+  try {
+    const { registerRoutes } = await import("./routes");
+    await registerRoutes(httpServer, app);
+    log("Routes registered");
+  } catch (err) {
+    console.error("Route setup error:", err);
+  }
+  try {
+    // Run auth and routes in parallel to speed up initialization
+    const [{ setupAuth }, { registerRoutes }] = await Promise.all([
+      import("./replit_integrations/auth/replitAuth"),
+      import("./routes")
+    ]);
+    await Promise.all([
+      setupAuth(app).then(() => log("Auth setup complete")),
+      registerRoutes(httpServer, app).then(() => log("Routes registered"))
+    ]);
+  } catch (err) {
+    console.error("Setup error:", err);
+  }

@@ -46,7 +46,9 @@ srv.listen({ port: port, host: '0.0.0.0', reusePort: true }, function() {
   process.stdout.write(t + ' [startup] listening on port ' + port + '\\n');
   global.__preServer = srv;
   global.__setHandler = function(fn) { handler = fn; };
-  require(path.join(__dirname, 'index.cjs'));
+  // Use setImmediate so any already-queued health check requests are
+  // processed (and get 200) before the blocking require starts.
+  setImmediate(function() { require(path.join(__dirname, 'index.cjs')); });
 });
 process.on('uncaughtException', function(e) { console.error('[startup] uncaught:', e.message); });
 process.on('SIGTERM', function() { process.exit(0); });

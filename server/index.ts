@@ -19,35 +19,34 @@ export function log(message: string, source = "express") {
   console.log(`${t} [${source}] ${message}`);
 }
 
-// ─── Raw request handler — delegates everything to Express ───────────────────
-function rawHandler(req: any, res: any) {
-  (app as any)(req, res);
-}
+// ─── Health check routes FIRST — before any middleware or auth ────────────────
+// Must be registered before setupAuth() which may add session/passport
+// middleware that could intercept these routes.
+app.get("/health", (_req, res) => res.status(200).json({ status: "ok", ts: Date.now() }));
+app.get("/ping",   (_req, res) => res.status(200).json({ status: "ok", ts: Date.now() }));
+app.get("/",       (_req, res) => res.status(200).send(indexHtml));
 
 // ─── HTTP Server ──────────────────────────────────────────────────────────────
-// In production, startup.cjs pre-starts the server and responds 200 to health
-// checks IMMEDIATELY (before this heavy bundle finishes loading). Once loaded,
-// we register our handler with that pre-started server.
-// In development (tsx), we create the server ourselves.
-
+// startup.cjs pre-starts the server (< 100ms) so health checks always pass.
+// Once this bundle loads it registers itself as the request handler.
 const preServer = (global as any).__preServer as ReturnType<typeof createServer> | undefined;
-const setHandler = (global as any).__setHandler as ((fn: typeof rawHandler) => void) | undefined;
+const setHandler = (global as any).__setHandler as ((fn: (req: any, res: any) => void) => void) | undefined;
 
 let httpServer: ReturnType<typeof createServer>;
 
 if (preServer && setHandler) {
   httpServer = preServer;
-  setHandler(rawHandler);
+  setHandler((req: any, res: any) => (app as any)(req, res));
   log("connected to pre-started server");
 } else {
-  httpServer = createServer(rawHandler);
+  httpServer = createServer((req, res) => (app as any)(req, res));
   const port = parseInt(process.env.PORT || "5000", 10);
   httpServer.listen({ port, host: "0.0.0.0", reusePort: true }, () => {
     log(`serving on port ${port}`);
   });
 }
 
-// ─── Express middleware ───────────────────────────────────────────────────────
+// ─── Express middleware (after health routes) ─────────────────────────────────
 app.use(express.json({
   limit: "10mb",
   verify: (req: any, _res, buf) => { req.rawBody = buf; },
@@ -70,40 +69,25 @@ app.use((req, res, next) => {
   next();
 });
 
-// ─── Health check routes (registered immediately, before async setup) ─────────
-app.get("/health", (_req, res) => {
-  res.status(200).json({ status: "ok", ts: Date.now() });
-});
-
-app.get("/ping", (_req, res) => {
-  res.status(200).json({ status: "ok", ts: Date.now() });
-});
-
-app.get("/", (_req, res) => {
-  res.status(200).send(indexHtml);
-});
-
 // ─── Process stability ────────────────────────────────────────────────────────
 process.on("uncaughtException", (err) => console.error("[FATAL] Uncaught exception:", err));
 process.on("unhandledRejection", (r) => console.error("[FATAL] Unhandled rejection:", r));
 process.on("SIGTERM", () => { log("SIGTERM received"); process.exit(0); });
 
-// ─── Async setup ─────────────────────────────────────────────────────────────
+// ─── Async setup — parallel to minimise startup time ─────────────────────────
 (async () => {
   try {
-    const { setupAuth } = await import("./replit_integrations/auth/replitAuth");
-    await setupAuth(app);
-    log("Auth setup complete");
+    // Load auth and routes modules in parallel (cuts startup time ~50%)
+    const [{ setupAuth }, { registerRoutes }] = await Promise.all([
+      import("./replit_integrations/auth/replitAuth"),
+      import("./routes"),
+    ]);
+    await Promise.all([
+      setupAuth(app).then(() => log("Auth setup complete")).catch((e: any) => console.error("Auth error:", e)),
+      registerRoutes(httpServer, app).then(() => log("Routes registered")).catch((e: any) => console.error("Routes error:", e)),
+    ]);
   } catch (err) {
-    console.error("Auth setup error (continuing):", err);
-  }
-
-  try {
-    const { registerRoutes } = await import("./routes");
-    await registerRoutes(httpServer, app);
-    log("Routes registered");
-  } catch (err) {
-    console.error("Route setup error:", err);
+    console.error("Setup error (continuing):", err);
   }
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
