@@ -30,7 +30,7 @@ PORT = "5000"
 
 [deployment]
 deploymentTarget = "vm"
-run = ["sh", "-c", "NODE_ENV=production node dist/startup.cjs"]
+run = ["sh", "-c", "NODE_ENV=production node dist/index.cjs"]
 build = ["npm", "run", "build"]
 publicDir = "dist/public"
 
