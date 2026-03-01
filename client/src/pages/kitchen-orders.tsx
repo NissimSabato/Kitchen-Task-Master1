@@ -5,7 +5,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   Clock, CheckCircle2, Flame, ChefHat, Timer,
-  ArrowRight, ExternalLink, Zap
+  ArrowRight, ExternalLink, Zap, Eye, EyeOff
 } from "lucide-react";
 import type { Order, OrderItem, Task, MenuItem } from "@shared/schema";
 
@@ -69,7 +69,8 @@ function ElapsedTimer({ createdAt }: { createdAt: string | Date }) {
 // ─── BonItem ──────────────────────────────────────────────────────────────────
 
 function BonItem({
-  item, task, onAdvance, isPending, showStation, itemStation, manualDone, onManualDone,
+  item, task, onAdvance, isPending, showStation, itemStation,
+  manualStatus, onManualAdvance,
 }: {
   item: OrderItem;
   task: Task | undefined;
@@ -77,8 +78,8 @@ function BonItem({
   isPending: boolean;
   showStation?: boolean;
   itemStation?: string;
-  manualDone?: boolean;
-  onManualDone?: () => void;
+  manualStatus?: "in_progress" | "done";
+  onManualAdvance?: () => void;
 }) {
   if (item.isCancelled) {
     return (
@@ -91,33 +92,31 @@ function BonItem({
     );
   }
 
-  const isDone       = task?.status === "done" || manualDone;
-  const isInProgress = !isDone && task?.status === "in_progress";
+  const isDone       = task?.status === "done" || manualStatus === "done";
+  const isInProgress = !isDone && (task?.status === "in_progress" || manualStatus === "in_progress");
   const stationCfg   = itemStation ? STATION_MAP[itemStation] : null;
+
+  // Item disappears when done
+  if (isDone) return null;
 
   const handleClick = () => {
     if (item.taskId && task) {
       onAdvance();
     } else {
-      onManualDone?.();
+      onManualAdvance?.();
     }
   };
 
   return (
     <div className={`flex items-center gap-2 py-1.5 px-2 rounded transition-all duration-200
-      ${isDone       ? "bg-emerald-950/50 opacity-60"
-      : isInProgress ? "bg-orange-950/60 border-r-2 border-orange-500"
-      :                "bg-slate-800/40"
-    }`}>
+      ${isInProgress ? "bg-orange-950/60 border-r-2 border-orange-500" : "bg-slate-800/40"}`}>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {isDone
-            ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            : isInProgress
-              ? <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0 animate-pulse" />
-              : <span className="w-3.5 h-3.5 rounded-full border border-slate-600 shrink-0" />
+          {isInProgress
+            ? <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0 animate-pulse" />
+            : <span className="w-3.5 h-3.5 rounded-full border border-slate-600 shrink-0" />
           }
-          <span className={`text-sm font-bold ${isDone ? "line-through text-slate-500" : "text-white"}`}>
+          <span className="text-sm font-bold text-white">
             {item.dishName}
           </span>
           {item.quantity > 1 && (
@@ -138,20 +137,19 @@ function BonItem({
           <p className="text-xs text-amber-300 mt-0.5 pr-5">⚠ {item.notes}</p>
         )}
       </div>
-      {!isDone && (
-        <button
-          onClick={handleClick}
-          disabled={isPending}
-          data-testid={`done-item-${item.id}`}
-          className={`shrink-0 h-8 px-2.5 rounded text-xs font-black transition-all active:scale-95
-            ${isInProgress
-              ? "bg-emerald-600 hover:bg-emerald-500 text-white"
-              : "bg-orange-700 hover:bg-orange-600 text-white"
-            }`}
-        >
-          {isInProgress ? "✓ הוגש" : "▶"}
-        </button>
-      )}
+      <button
+        onClick={handleClick}
+        disabled={isPending}
+        data-testid={`done-item-${item.id}`}
+        title={isInProgress ? "סמן כהוגש" : "התחל הכנה"}
+        className={`shrink-0 h-8 px-2.5 rounded text-xs font-black transition-all active:scale-95
+          ${isInProgress
+            ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+            : "bg-orange-700 hover:bg-orange-600 text-white"
+          }`}
+      >
+        {isInProgress ? "✓ הוגש" : "▶ התחל"}
+      </button>
     </div>
   );
 }
@@ -159,25 +157,18 @@ function BonItem({
 // ─── BonCard ──────────────────────────────────────────────────────────────────
 
 function BonCard({
-  order, tasks, stationMap, stationFilter,
+  order, tasks, stationMap, stationFilter, manualStatusMap, onManualAdvance, isDoneView,
 }: {
   order: OrderWithItems;
   tasks: Task[];
   stationMap: Map<string, string>;
   stationFilter: string;
+  manualStatusMap: Map<number, "in_progress" | "done">;
+  onManualAdvance: (itemId: number) => void;
+  isDoneView?: boolean;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const [manualDoneIds, setManualDoneIds] = useState<Set<number>>(new Set());
-
-  const toggleManualDone = (itemId: number) => {
-    setManualDoneIds(prev => {
-      const next = new Set(prev);
-      if (next.has(itemId)) next.delete(itemId);
-      else next.add(itemId);
-      return next;
-    });
-  };
 
   const taskMutation = useMutation({
     mutationFn: async ({ taskId, currentStatus }: { taskId: number; currentStatus: string }) => {
@@ -200,16 +191,16 @@ function BonCard({
   if (visibleItems.length === 0) return null;
 
   const activeItems = order.items.filter(i => !i.isCancelled);
-  const doneCount  = activeItems.filter(i =>
-    tasks.find(t => t.id === i.taskId)?.status === "done" || manualDoneIds.has(i.id)
-  ).length;
+  const doneCount  = activeItems.filter(i => {
+    const task = tasks.find(t => t.id === i.taskId);
+    return task?.status === "done" || manualStatusMap.get(i.id) === "done";
+  }).length;
   const totalCount = activeItems.length;
-  const allDone    = doneCount === totalCount && totalCount > 0;
 
   const hasMultipleCourses = new Set(visibleItems.map(i => i.course ?? 1)).size > 1;
 
-  const borderColor = allDone
-    ? "border-emerald-700/60"
+  const borderColor = isDoneView
+    ? "border-emerald-700/40 opacity-60"
     : order.status === "cooking"
       ? "border-orange-600/70"
       : "border-slate-600/60";
@@ -217,6 +208,7 @@ function BonCard({
   const renderItems = (items: OrderItem[]) =>
     items.map(item => {
       const task = tasks.find(t => t.id === item.taskId);
+      const manualStatus = manualStatusMap.get(item.id);
       return (
         <BonItem
           key={item.id}
@@ -226,11 +218,18 @@ function BonCard({
           isPending={taskMutation.isPending}
           itemStation={stationMap.get(item.dishName) ?? "hot"}
           showStation={stationFilter === "all"}
-          manualDone={manualDoneIds.has(item.id)}
-          onManualDone={() => toggleManualDone(item.id)}
+          manualStatus={manualStatus}
+          onManualAdvance={() => onManualAdvance(item.id)}
         />
       );
     });
+
+  // Count visible remaining items (not done, not cancelled)
+  const remainingInStation = visibleItems.filter(i => {
+    if (i.isCancelled) return false;
+    const task = tasks.find(t => t.id === i.taskId);
+    return !(task?.status === "done" || manualStatusMap.get(i.id) === "done");
+  }).length;
 
   return (
     <div className={`rounded-lg border-2 overflow-hidden flex flex-col transition-all ${borderColor}`}
@@ -238,7 +237,7 @@ function BonCard({
 
       {/* Header */}
       <div className={`px-3 py-2 flex items-center justify-between
-        ${allDone ? "bg-emerald-900/50" : order.status === "cooking" ? "bg-orange-900/40" : "bg-slate-800/70"}`}>
+        ${isDoneView ? "bg-emerald-900/30" : order.status === "cooking" ? "bg-orange-900/40" : "bg-slate-800/70"}`}>
         <div className="flex items-center gap-2">
           <span className="text-xl font-black text-white font-mono">#{order.tableNumber}</span>
           <span className="text-xs text-slate-400 font-mono">
@@ -246,53 +245,67 @@ function BonCard({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <ElapsedTimer createdAt={order.createdAt!} />
+          {!isDoneView && <ElapsedTimer createdAt={order.createdAt!} />}
           <span className={`text-xs font-bold px-2 py-0.5 rounded-full
-            ${allDone ? "bg-emerald-700 text-white" : order.status === "cooking" ? "bg-orange-700 text-white" : "bg-slate-700 text-slate-200"}`}>
-            {allDone ? "הוגש ✓" : order.status === "cooking" ? "🔥" : "ממתין"}
+            ${isDoneView ? "bg-emerald-700 text-white" : order.status === "cooking" ? "bg-orange-700 text-white" : "bg-slate-700 text-slate-200"}`}>
+            {isDoneView ? "הוגש ✓" : order.status === "cooking" ? "🔥" : "ממתין"}
           </span>
         </div>
       </div>
 
-      {/* Progress bar */}
-      <div className="h-1 bg-slate-800">
-        <div
-          className={`h-full transition-all duration-500 ${allDone ? "bg-emerald-500" : "bg-orange-500"}`}
-          style={{ width: totalCount > 0 ? `${Math.round((doneCount / totalCount) * 100)}%` : "0%" }}
-        />
-      </div>
+      {/* Progress bar — only in active view */}
+      {!isDoneView && (
+        <div className="h-1 bg-slate-800">
+          <div
+            className="h-full bg-orange-500 transition-all duration-500"
+            style={{ width: totalCount > 0 ? `${Math.round((doneCount / totalCount) * 100)}%` : "0%" }}
+          />
+        </div>
+      )}
 
       <div className="border-t border-dashed border-slate-700/60" />
 
       {/* Body */}
       <div className="bg-slate-900/70 px-1.5 py-1.5 flex-1 space-y-0.5">
-        {hasMultipleCourses
-          ? [1, 2, 3].map(course => {
-              const courseItems = visibleItems.filter(i => (i.course ?? 1) === course);
-              if (courseItems.length === 0) return null;
-              return (
-                <div key={course} className="mb-1.5">
-                  <div className="text-xs font-black text-slate-500 px-2 py-0.5 uppercase tracking-wider">
-                    — {COURSE_FULL[course]} —
-                  </div>
-                  <div className="space-y-0.5">{renderItems(courseItems)}</div>
+        {isDoneView ? (
+          // In done view: just show item names without buttons
+          activeItems.map(item => (
+            <div key={item.id} className={`flex items-center gap-2 py-1 px-2 ${item.isCancelled ? "opacity-30" : ""}`}>
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span className={`text-sm text-slate-400 ${item.isCancelled ? "line-through" : ""}`}>
+                {item.dishName}{item.quantity > 1 ? ` ×${item.quantity}` : ""}
+              </span>
+            </div>
+          ))
+        ) : hasMultipleCourses ? (
+          [1, 2, 3].map(course => {
+            const courseItems = visibleItems.filter(i => (i.course ?? 1) === course);
+            if (courseItems.length === 0) return null;
+            return (
+              <div key={course} className="mb-1.5">
+                <div className="text-xs font-black text-slate-500 px-2 py-0.5 uppercase tracking-wider">
+                  — {COURSE_FULL[course]} —
                 </div>
-              );
-            })
-          : renderItems(visibleItems)
-        }
+                <div className="space-y-0.5">{renderItems(courseItems)}</div>
+              </div>
+            );
+          })
+        ) : (
+          renderItems(visibleItems)
+        )}
       </div>
 
       {/* Footer */}
-      <div className="border-t border-dashed border-slate-700/60 px-3 py-1.5 bg-slate-900/50 flex items-center justify-between">
-        <span className="text-xs font-mono text-slate-500">
-          {doneCount}/{totalCount} מנות
-          {stationFilter !== "all" && visibleItems.length < activeItems.length && (
-            <span className="mr-2 text-slate-600">+{activeItems.length - visibleItems.length} תחנות אחרות</span>
-          )}
-        </span>
-        {allDone && <span className="text-xs font-bold text-emerald-400">✓ הכל מוכן</span>}
-      </div>
+      {!isDoneView && (
+        <div className="border-t border-dashed border-slate-700/60 px-3 py-1.5 bg-slate-900/50 flex items-center justify-between">
+          <span className="text-xs font-mono text-slate-500">
+            {remainingInStation > 0 ? `${remainingInStation} מנות נותרו` : "הכל טופל"}
+            {stationFilter !== "all" && visibleItems.length < activeItems.length && (
+              <span className="mr-2 text-slate-600">+{activeItems.length - visibleItems.length} תחנות אחרות</span>
+            )}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -392,6 +405,34 @@ function StationView({
 }) {
   const cfg = STATION_MAP[station] ?? STATION_MAP.all;
 
+  // manualStatusMap: itemId → 'in_progress' | 'done'
+  const [manualStatusMap, setManualStatusMap] = useState<Map<number, "in_progress" | "done">>(new Map());
+  const [showCompleted, setShowCompleted] = useState(false);
+
+  const onManualAdvance = (itemId: number) => {
+    setManualStatusMap(prev => {
+      const next = new Map(prev);
+      const current = next.get(itemId);
+      if (!current) {
+        next.set(itemId, "in_progress");
+      } else if (current === "in_progress") {
+        next.set(itemId, "done");
+      }
+      // 'done' → stays done (no going back)
+      return next;
+    });
+  };
+
+  // Determine if an order is fully complete (all active items done)
+  const isOrderComplete = (order: OrderWithItems): boolean => {
+    const activeItems = order.items.filter(i => !i.isCancelled);
+    if (activeItems.length === 0) return false;
+    return activeItems.every(item => {
+      const task = tasks.find(t => t.id === item.taskId);
+      return task?.status === "done" || manualStatusMap.get(item.id) === "done";
+    });
+  };
+
   // Filter orders that have at least one item in this station
   const stationOrders = station === "all"
     ? activeOrders
@@ -402,8 +443,8 @@ function StationView({
         })
       );
 
-  const cookingCount = stationOrders.filter(o => o.status === "cooking").length;
-  const doneCount    = stationOrders.filter(o => o.status === "served").length;
+  const pendingOrders   = stationOrders.filter(o => !isOrderComplete(o));
+  const completedOrders = stationOrders.filter(o => isOrderComplete(o));
 
   const openInNewTab = () => {
     const url = new URL(window.location.href);
@@ -430,13 +471,27 @@ function StationView({
             <div>
               <h1 className={`text-xl font-black ${cfg.text}`}>{cfg.label}</h1>
               <p className="text-xs text-slate-400">
-                {stationOrders.length} הזמנות
-                {cookingCount > 0 && ` · ${cookingCount} מתבשלות`}
-                {doneCount > 0 && ` · ${doneCount} הוגשו`}
+                {pendingOrders.length} פעילות
+                {completedOrders.length > 0 && ` · ${completedOrders.length} הושלמו`}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {/* Toggle completed bons */}
+            {completedOrders.length > 0 && (
+              <button
+                onClick={() => setShowCompleted(v => !v)}
+                data-testid="toggle-completed"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all
+                  ${showCompleted
+                    ? "bg-emerald-700/40 border-emerald-600 text-emerald-300"
+                    : "bg-slate-700/60 border-slate-600 text-slate-300 hover:bg-slate-600"
+                  }`}
+              >
+                {showCompleted ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                הושלמו ({completedOrders.length})
+              </button>
+            )}
             <button
               onClick={openInNewTab}
               title="פתח בחלון נפרד"
@@ -451,27 +506,66 @@ function StationView({
       </div>
 
       {/* Bons */}
-      <div className="flex-1 overflow-y-auto p-3">
-        {stationOrders.length === 0 ? (
+      <div className="flex-1 overflow-y-auto p-3 space-y-6">
+        {/* Active / pending bons */}
+        {pendingOrders.length === 0 && !showCompleted ? (
           <div className="flex flex-col items-center justify-center h-60 gap-4 text-center">
             <span className="text-6xl opacity-20">{cfg.emoji}</span>
             <div>
-              <p className="text-lg font-bold text-slate-400">אין הזמנות ב{cfg.label}</p>
-              <p className="text-sm text-slate-600 mt-1">הכל טופל או אין הזמנות פעילות</p>
+              <p className="text-lg font-bold text-slate-400">
+                {completedOrders.length > 0 ? "כל הבונים הושלמו 🎉" : `אין הזמנות ב${cfg.label}`}
+              </p>
+              <p className="text-sm text-slate-600 mt-1">
+                {completedOrders.length > 0
+                  ? `לחץ "הושלמו (${completedOrders.length})" לצפייה`
+                  : "הכל טופל או אין הזמנות פעילות"}
+              </p>
             </div>
           </div>
         ) : (
-          <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-3">
-            {stationOrders.map(order => (
-              <div key={order.id} className="break-inside-avoid mb-3">
-                <BonCard
-                  order={order}
-                  tasks={tasks}
-                  stationMap={stationMap}
-                  stationFilter={station}
-                />
-              </div>
-            ))}
+          pendingOrders.length > 0 && (
+            <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-3">
+              {pendingOrders.map(order => (
+                <div key={order.id} className="break-inside-avoid mb-3">
+                  <BonCard
+                    order={order}
+                    tasks={tasks}
+                    stationMap={stationMap}
+                    stationFilter={station}
+                    manualStatusMap={manualStatusMap}
+                    onManualAdvance={onManualAdvance}
+                  />
+                </div>
+              ))}
+            </div>
+          )
+        )}
+
+        {/* Completed bons section */}
+        {showCompleted && completedOrders.length > 0 && (
+          <div>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="flex-1 h-px bg-emerald-900/60" />
+              <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">
+                ✓ בונים שהושלמו
+              </span>
+              <div className="flex-1 h-px bg-emerald-900/60" />
+            </div>
+            <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-3">
+              {completedOrders.map(order => (
+                <div key={order.id} className="break-inside-avoid mb-3">
+                  <BonCard
+                    order={order}
+                    tasks={tasks}
+                    stationMap={stationMap}
+                    stationFilter={station}
+                    manualStatusMap={manualStatusMap}
+                    onManualAdvance={onManualAdvance}
+                    isDoneView
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
