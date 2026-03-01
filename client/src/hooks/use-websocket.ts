@@ -94,6 +94,12 @@ export function useWebSocket() {
               detail: { orderId: msg.orderId, tableNumber: msg.tableNumber }
             }));
             break;
+          case "waiter_called":
+            qc.invalidateQueries({ queryKey: ["/api/orders"] });
+            window.dispatchEvent(new CustomEvent("waiter-called", {
+              detail: { orderId: msg.orderId, tableNumber: msg.tableNumber }
+            }));
+            break;
           case "maintenance_updated":
             qc.invalidateQueries({ queryKey: ["/api/maintenance"] });
             break;

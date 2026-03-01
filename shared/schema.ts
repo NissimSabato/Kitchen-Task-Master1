@@ -341,6 +341,8 @@ export const posOrders = pgTable("pos_orders", {
   customerName: varchar("customer_name", { length: 200 }),
   items: text("items").notNull().default("[]"), // JSON array of {id, name, price, quantity}
   subtotal: integer("subtotal").notNull().default(0), // agorot
+  discountAmount: integer("discount_amount").notNull().default(0), // agorot
+  serviceChargeAmount: integer("service_charge_amount").notNull().default(0), // agorot
   taxAmount: integer("tax_amount").notNull().default(0), // agorot
   tipAmount: integer("tip_amount").notNull().default(0), // agorot
   total: integer("total").notNull().default(0), // agorot
@@ -352,7 +354,7 @@ export const posOrders = pgTable("pos_orders", {
   paidAt: timestamp("paid_at"),
 });
 
-export const insertPosOrderSchema = createInsertSchema(posOrders).omit({ id: true, createdAt: true, paidAt: true });
+export const insertPosOrderSchema = createInsertSchema(posOrders).omit({ id: true, createdAt: true });
 export type PosOrder = typeof posOrders.$inferSelect;
 export type InsertPosOrder = z.infer<typeof insertPosOrderSchema>;
 

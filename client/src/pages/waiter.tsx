@@ -228,6 +228,7 @@ export default function WaiterPage() {
   const { toast } = useToast();
   const [now, setNow] = useState(new Date());
   const [kitchenReadyTable, setKitchenReadyTable] = useState<number | null>(null);
+  const [waiterCalledTable, setWaiterCalledTable] = useState<number | null>(null);
   const [selectedTable, setSelectedTable] = useState<number | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [activeTab, setActiveTab] = useState<number | null>(null);
@@ -266,6 +267,24 @@ export default function WaiterPage() {
     };
     window.addEventListener('kitchen-ready', handleKitchenReady);
     return () => window.removeEventListener('kitchen-ready', handleKitchenReady);
+  }, []);
+
+  useEffect(() => {
+    const handleWaiterCalled = (e: any) => {
+      const { tableNumber } = e.detail;
+      setWaiterCalledTable(tableNumber);
+      try {
+        const ctx = new AudioContext();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.frequency.value = 660; gain.gain.value = 0.3;
+        osc.start(); setTimeout(() => { osc.frequency.value = 880; }, 150);
+        setTimeout(() => osc.stop(), 350);
+      } catch (_) {}
+    };
+    window.addEventListener('waiter-called', handleWaiterCalled);
+    return () => window.removeEventListener('waiter-called', handleWaiterCalled);
   }, []);
 
   // Polling
@@ -418,6 +437,12 @@ export default function WaiterPage() {
           </div>
         </header>
 
+        {waiterCalledTable && (
+          <div className="bg-green-600 text-white p-3 flex items-center justify-between animate-pulse">
+            <span className="font-bold">🍽️ צקר קורא — שולחן {waiterCalledTable} מוכן לאיסוף!</span>
+            <button onClick={() => setWaiterCalledTable(null)}><X className="w-5 h-5" /></button>
+          </div>
+        )}
         {kitchenReadyTable && (
           <div className="bg-orange-500 text-white p-3 flex items-center justify-between animate-pulse">
             <span className="font-bold">🔔 שולחן {kitchenReadyTable} מוכן להגשה!</span>

@@ -588,8 +588,12 @@ export class DatabaseStorage implements IStorage {
     return o;
   }
 
-  async createPosOrder(order: InsertPosOrder): Promise<PosOrder> {
-    const [o] = await db.insert(posOrders).values(order).returning();
+  async createPosOrder(order: any): Promise<PosOrder> {
+    const { paidAt, ...rest } = order;
+    const [o] = await db.insert(posOrders).values({
+      ...rest,
+      paidAt: paidAt ? new Date(paidAt) : undefined,
+    }).returning();
     return o;
   }
 

@@ -1510,12 +1510,24 @@ function SettingsTab() {
   const [sound, setSound] = useState(() => localStorage.getItem("kds_sound") !== "false");
   const [timer, setTimer] = useState(() => localStorage.getItem("kds_timer") !== "false");
   const [notifs, setNotifs] = useState(() => localStorage.getItem("kds_notifs") !== "false");
+  const [cashAccountName, setCashAccountName] = useState(() => localStorage.getItem("cash_account_name") ?? "");
+  const [cashAccountNumber, setCashAccountNumber] = useState(() => localStorage.getItem("cash_account_number") ?? "");
+  const [cashBankName, setCashBankName] = useState(() => localStorage.getItem("cash_bank_name") ?? "");
+  const [cashRegisterName, setCashRegisterName] = useState(() => localStorage.getItem("cash_register_name") ?? "קופה ראשית");
   const { toast } = useToast();
 
   const toggle = (key: string, value: boolean, setter: (v: boolean) => void) => {
     setter(value);
     localStorage.setItem(key, String(value));
     toast({ title: `הגדרה עודכנה` });
+  };
+
+  const saveCashSettings = () => {
+    localStorage.setItem("cash_account_name", cashAccountName);
+    localStorage.setItem("cash_account_number", cashAccountNumber);
+    localStorage.setItem("cash_bank_name", cashBankName);
+    localStorage.setItem("cash_register_name", cashRegisterName);
+    toast({ title: "הגדרות קופה נשמרו ✓" });
   };
 
   const settings = [
@@ -1536,6 +1548,64 @@ function SettingsTab() {
             <Switch checked={s.value} onCheckedChange={(v) => toggle(s.key, v, s.setter)} data-testid={`toggle-${s.key}`} />
           </div>
         ))}
+      </Card>
+
+      {/* Cash Account Settings */}
+      <Card className="p-4 bg-card border-card-border space-y-4">
+        <div>
+          <h3 className="font-bold text-sm text-foreground mb-0.5">💰 הגדרות קופה ומזומן</h3>
+          <p className="text-xs text-muted-foreground">לאן נכנס הכסף — יופיע בחשבוניות ובקופה</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <Label className="text-xs">שם הקופה / סניף</Label>
+            <Input
+              value={cashRegisterName}
+              onChange={e => setCashRegisterName(e.target.value)}
+              placeholder="קופה ראשית"
+              className="h-8 text-sm"
+              data-testid="input-cash-register-name"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">שם חשבון / שם בנק</Label>
+            <Input
+              value={cashBankName}
+              onChange={e => setCashBankName(e.target.value)}
+              placeholder="בנק הפועלים"
+              className="h-8 text-sm"
+              data-testid="input-cash-bank-name"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">שם בעל חשבון</Label>
+            <Input
+              value={cashAccountName}
+              onChange={e => setCashAccountName(e.target.value)}
+              placeholder="לוצ׳יאנה בע״מ"
+              className="h-8 text-sm"
+              data-testid="input-cash-account-name"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">מספר חשבון</Label>
+            <Input
+              value={cashAccountNumber}
+              onChange={e => setCashAccountNumber(e.target.value)}
+              placeholder="12-345-678901"
+              className="h-8 text-sm"
+              data-testid="input-cash-account-number"
+            />
+          </div>
+        </div>
+        <Button
+          onClick={saveCashSettings}
+          size="sm"
+          className="w-full"
+          data-testid="btn-save-cash-settings"
+        >
+          שמור הגדרות קופה
+        </Button>
       </Card>
 
       <Card className="p-4 bg-card border-card-border">

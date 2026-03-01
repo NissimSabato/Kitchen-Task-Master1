@@ -406,6 +406,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // POST /api/orders/:id/waiter-call — expediter calls waiter for a ready order
+  app.post("/api/orders/:id/waiter-call", isAuthenticated, async (req: any, res) => {
+    try {
+      const orderId = Number(req.params.id);
+      const order = await storage.getOrder(orderId);
+      if (!order) return res.status(404).json({ message: "הזמנה לא נמצאה" });
+      broadcast({ type: "waiter_called", orderId, tableNumber: order.tableNumber });
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ message: "שגיאה בשליחת הודעה למלצר" });
+    }
+  });
+
   // ===== Messages =====
   app.get("/api/messages/:userId", isAuthenticated, async (req: any, res) => {
     const me = req.user.claims.sub;

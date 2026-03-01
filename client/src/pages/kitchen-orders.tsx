@@ -24,6 +24,9 @@ const STATIONS = [
 
 const STATION_MAP = Object.fromEntries(STATIONS.map(s => [s.value, s]));
 
+// Expediter stations — see ALL items and use 2-step "call waiter" flow
+const EXPEDITER_STATIONS = new Set(["salad_in", "salad_out"]);
+
 const COURSE_LABELS: Record<number, string> = { 1: "ר׳", 2: "ע׳", 3: "ק׳" };
 const COURSE_FULL:   Record<number, string>  = { 1: "ראשונות", 2: "עיקריות", 3: "קינוחים" };
 
@@ -70,7 +73,7 @@ function ElapsedTimer({ createdAt }: { createdAt: string | Date }) {
 
 function BonItem({
   item, task, onAdvance, isPending, showStation, itemStation,
-  manualStatus, onManualAdvance,
+  manualStatus, onManualAdvance, isExpediter, onCallWaiter,
 }: {
   item: OrderItem;
   task: Task | undefined;
@@ -80,6 +83,8 @@ function BonItem({
   itemStation?: string;
   manualStatus?: "in_progress" | "done";
   onManualAdvance?: () => void;
+  isExpediter?: boolean;
+  onCallWaiter?: () => void;
 }) {
   if (item.isCancelled) {
     return (
@@ -92,12 +97,78 @@ function BonItem({
     );
   }
 
-  const isDone       = task?.status === "done" || manualStatus === "done";
-  const isInProgress = !isDone && (task?.status === "in_progress" || manualStatus === "in_progress");
-  const stationCfg   = itemStation ? STATION_MAP[itemStation] : null;
+  const isDone         = manualStatus === "done";
+  const waiterCalled   = manualStatus === "in_progress"; // expediter: step 1 done
+  const isTaskDone     = task?.status === "done";
+  const isTaskProgress = task?.status === "in_progress";
+  const stationCfg     = itemStation ? STATION_MAP[itemStation] : null;
 
   // Item disappears when done
-  if (isDone) return null;
+  if (isDone || isTaskDone) return null;
+
+  // ── EXPEDITER MODE: two-step flow ──────────────────────────────
+  if (isExpediter) {
+    if (waiterCalled) {
+      return (
+        <div className="flex items-center gap-2 py-1.5 px-2 rounded bg-green-900/40 border-r-2 border-green-500">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-base animate-pulse">🔔</span>
+              <span className="text-sm font-bold text-green-200">{item.dishName}</span>
+              {item.quantity > 1 && <span className="text-sm font-black text-green-300">×{item.quantity}</span>}
+              {(item.course ?? 1) > 1 && (
+                <span className="text-xs font-mono text-slate-400 border border-slate-600 px-1 rounded">
+                  {COURSE_LABELS[item.course ?? 1]}
+                </span>
+              )}
+              {showStation && stationCfg && (
+                <span className="text-xs bg-slate-700/60 px-1 rounded text-slate-400">{stationCfg.emoji}</span>
+              )}
+            </div>
+            <p className="text-xs text-green-400 mt-0.5 pr-5">ממתין למלצר...</p>
+            {item.notes && <p className="text-xs text-amber-300 mt-0.5 pr-5">⚠ {item.notes}</p>}
+          </div>
+          <button
+            onClick={onManualAdvance}
+            data-testid={`served-item-${item.id}`}
+            className="shrink-0 h-8 px-2.5 rounded text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white transition-all active:scale-95"
+          >
+            ✓ הוגש
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div className="flex items-center gap-2 py-1.5 px-2 rounded bg-slate-800/40">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="w-3.5 h-3.5 rounded-full border border-slate-600 shrink-0" />
+            <span className="text-sm font-bold text-white">{item.dishName}</span>
+            {item.quantity > 1 && <span className="text-sm font-black text-orange-300">×{item.quantity}</span>}
+            {(item.course ?? 1) > 1 && (
+              <span className="text-xs font-mono text-slate-400 border border-slate-600 px-1 rounded">
+                {COURSE_LABELS[item.course ?? 1]}
+              </span>
+            )}
+            {showStation && stationCfg && (
+              <span className="text-xs bg-slate-700/60 px-1 rounded text-slate-400">{stationCfg.emoji}</span>
+            )}
+          </div>
+          {item.notes && <p className="text-xs text-amber-300 mt-0.5 pr-5">⚠ {item.notes}</p>}
+        </div>
+        <button
+          onClick={onCallWaiter}
+          data-testid={`call-waiter-${item.id}`}
+          className="shrink-0 h-8 px-2.5 rounded text-xs font-black bg-orange-700 hover:bg-orange-600 text-white transition-all active:scale-95"
+        >
+          🔔 קרא למלצר
+        </button>
+      </div>
+    );
+  }
+
+  // ── NORMAL KITCHEN MODE ─────────────────────────────────────────
+  const isInProgress = !isDone && (isTaskProgress || manualStatus === "in_progress");
 
   const handleClick = () => {
     if (item.taskId && task) {
@@ -157,7 +228,7 @@ function BonItem({
 // ─── BonCard ──────────────────────────────────────────────────────────────────
 
 function BonCard({
-  order, tasks, stationMap, stationFilter, manualStatusMap, onManualAdvance, isDoneView,
+  order, tasks, stationMap, stationFilter, manualStatusMap, onManualAdvance, onCallWaiter, isDoneView,
 }: {
   order: OrderWithItems;
   tasks: Task[];
@@ -165,10 +236,13 @@ function BonCard({
   stationFilter: string;
   manualStatusMap: Map<number, "in_progress" | "done">;
   onManualAdvance: (itemId: number) => void;
+  onCallWaiter: (itemId: number) => void;
   isDoneView?: boolean;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+
+  const isExpediter = EXPEDITER_STATIONS.has(stationFilter);
 
   const taskMutation = useMutation({
     mutationFn: async ({ taskId, currentStatus }: { taskId: number; currentStatus: string }) => {
@@ -183,8 +257,8 @@ function BonCard({
     onError: () => toast({ title: "שגיאה בעדכון", variant: "destructive" }),
   });
 
-  // Which items does this station see?
-  const visibleItems = stationFilter === "all"
+  // Expediter and "all" see ALL items; other stations see only their items
+  const visibleItems = (stationFilter === "all" || isExpediter)
     ? order.items
     : order.items.filter(i => (stationMap.get(i.dishName) ?? "hot") === stationFilter);
 
@@ -217,9 +291,11 @@ function BonCard({
           onAdvance={() => task && taskMutation.mutate({ taskId: task.id, currentStatus: task.status })}
           isPending={taskMutation.isPending}
           itemStation={stationMap.get(item.dishName) ?? "hot"}
-          showStation={stationFilter === "all"}
+          showStation={stationFilter === "all" || isExpediter}
           manualStatus={manualStatus}
           onManualAdvance={() => onManualAdvance(item.id)}
+          isExpediter={isExpediter}
+          onCallWaiter={() => onCallWaiter(item.id)}
         />
       );
     });
@@ -404,10 +480,19 @@ function StationView({
   onBack: () => void;
 }) {
   const cfg = STATION_MAP[station] ?? STATION_MAP.all;
+  const isExpediter = EXPEDITER_STATIONS.has(station);
+  const { toast } = useToast();
 
-  // manualStatusMap: itemId → 'in_progress' | 'done'
+  // manualStatusMap: itemId → 'in_progress' (waiter called) | 'done' (served)
   const [manualStatusMap, setManualStatusMap] = useState<Map<number, "in_progress" | "done">>(new Map());
   const [showCompleted, setShowCompleted] = useState(false);
+
+  // Map from itemId → orderId for expediter call
+  const itemOrderMap = useMemo(() => {
+    const m = new Map<number, number>();
+    activeOrders.forEach(o => o.items.forEach(i => m.set(i.id, o.id)));
+    return m;
+  }, [activeOrders]);
 
   const onManualAdvance = (itemId: number) => {
     setManualStatusMap(prev => {
@@ -418,9 +503,24 @@ function StationView({
       } else if (current === "in_progress") {
         next.set(itemId, "done");
       }
-      // 'done' → stays done (no going back)
       return next;
     });
+  };
+
+  // Expediter: call waiter → set to in_progress + broadcast WS
+  const onCallWaiter = async (itemId: number) => {
+    const orderId = itemOrderMap.get(itemId);
+    if (!orderId) return;
+    setManualStatusMap(prev => {
+      const next = new Map(prev);
+      next.set(itemId, "in_progress");
+      return next;
+    });
+    try {
+      await apiRequest("POST", `/api/orders/${orderId}/waiter-call`, {});
+    } catch (_) {
+      toast({ title: "שגיאה בשליחת הודעה למלצר", variant: "destructive" });
+    }
   };
 
   // Determine if an order is fully complete (all active items done)
@@ -433,8 +533,8 @@ function StationView({
     });
   };
 
-  // Filter orders that have at least one item in this station
-  const stationOrders = station === "all"
+  // Expediter and "all" see all orders; others see only orders with items in their station
+  const stationOrders = (station === "all" || isExpediter)
     ? activeOrders
     : activeOrders.filter(order =>
         order.items.some(item => {
@@ -534,6 +634,7 @@ function StationView({
                     stationFilter={station}
                     manualStatusMap={manualStatusMap}
                     onManualAdvance={onManualAdvance}
+                    onCallWaiter={onCallWaiter}
                   />
                 </div>
               ))}
@@ -561,6 +662,7 @@ function StationView({
                     stationFilter={station}
                     manualStatusMap={manualStatusMap}
                     onManualAdvance={onManualAdvance}
+                    onCallWaiter={onCallWaiter}
                     isDoneView
                   />
                 </div>
