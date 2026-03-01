@@ -5,7 +5,7 @@
 A complete full-stack Hebrew-language restaurant management platform for Luciana Kitchen. Includes KDS, POS cashier, menu management, inventory tracking, shift scheduling, maintenance logs, BI reports, smart camera dashboard, and public QR menu. UI is entirely in Hebrew with RTL layout and dark theme.
 
 **Core Features:**
-- **Waiter Screen** (`/waiter`) – Mobile-first touch UI: 20-table grid with status colors, fast ordering with categories+item cards, course selector (ראשונות/עיקריות/קינוחים), send to kitchen, cancel items, full bill dialog with split+discount
+- **Waiter Screen** (`/waiter`) – Mobile-first touch UI: visual floor plan + grid toggle, tables from DB with seat counts and status colors (פנוי/טיוטה/במטבח/הוגש), color legend, fast ordering with categories+item cards, course selector (ראשונות/עיקריות/קינוחים), send to kitchen, cancel items, full bill dialog with split+discount
 - **KDS Dashboard** – Kitchen tasks with station filter (מטבח חם/סלטים/בר/קינוחים), status columns (new → in_progress → done), "crazy" priority with confetti+sound, elapsed timers, station icons on cards
 - **Kitchen→Waiter Ping** – When all tasks for an order are done: auto-marks order as "served", broadcasts `kitchen_ready` WS event, waiter screen shows orange banner + audio beep
 - **Table Orders** – Order management per table with enhanced bill dialog: split equally, discount (% or ₪), service charge toggle, cancel individual items, 3 large payment method buttons
@@ -21,7 +21,8 @@ A complete full-stack Hebrew-language restaurant management platform for Luciana
 - **BI Reports** – Admin-only dashboard: KPI cards (revenue today/total, orders, active workers), low stock alerts, task stats, maintenance stats
 - **Cameras Dashboard** – Smart camera demo UI with 6 feeds, live clock, motion indicators, fullscreen modal
 - **Internal Chat** – Direct messaging between team members with real-time WebSocket updates
-- **Admin Panel** – 10-tab management panel (dashboard, workers, tasks, chat, permissions, announcements, access, stats, logs, settings)
+- **Admin Panel** – 11-tab management panel (dashboard, workers, tasks, chat, permissions, announcements, access, stats, logs, settings, **מפת מסעדה**)
+- **Restaurant Table Map** – Admin drag-and-drop floor plan editor: add/remove/reposition tables, set seat count, toggle rect/round shape, label tables (VIP etc). Saves to DB and reflects live in waiter floor plan view
 - **Approval System** – New users start pending; admin approves/rejects from Workers tab; pending page auto-polls
 - **Notifications** – In-app system; admin notified when new user registers
 - **Activity Log** – Persistent audit trail of all admin actions

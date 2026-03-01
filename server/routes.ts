@@ -1097,6 +1097,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 
+  // ===== Restaurant Tables (Floor Plan) =====
+  app.get("/api/restaurant-tables", isAuthenticated, async (_req, res) => {
+    try {
+      const tables = await storage.getRestaurantTables();
+      res.json(tables);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.put("/api/restaurant-tables", isAuthenticated, async (req: any, res) => {
+    try {
+      const tables = req.body;
+      if (!Array.isArray(tables)) return res.status(400).json({ message: "Expected array" });
+      const saved = await storage.saveRestaurantLayout(tables);
+      res.json(saved);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
   // ===== Seed =====
   await seedDatabase();
 
@@ -1141,5 +1158,27 @@ async function seedDatabase() {
     await storage.createTask({ title: "לשטוף את הסירים הגדולים", description: "לא לשכוח את הסיר של האורז ואת המחבת", status: "new", priority: "medium", category: "clean", timeEstimate: 20 });
     const t4 = await storage.createTask({ title: "להכין בצק לפיצה", description: "לישה של 10 דקות לפחות", status: "done", priority: "high", category: "cook", timeEstimate: 30 });
     await storage.updateTask(t4.id, { startedAt: new Date(Date.now() - 3600000), completedAt: new Date() });
+  }
+
+  // Seed restaurant tables (default layout 4×5 grid)
+  const existingTables = await storage.getRestaurantTables();
+  if (existingTables.length === 0) {
+    const defaultTables = [];
+    const cols = 4;
+    for (let i = 1; i <= 20; i++) {
+      const col = (i - 1) % cols;
+      const row = Math.floor((i - 1) / cols);
+      defaultTables.push({
+        number: i,
+        seats: 4,
+        x: 5 + col * 23,
+        y: 5 + row * 18,
+        width: 18,
+        height: 14,
+        shape: "rect" as const,
+        label: null,
+      });
+    }
+    await storage.saveRestaurantLayout(defaultTables);
   }
 }

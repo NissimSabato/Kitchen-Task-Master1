@@ -414,6 +414,25 @@ export const insertCameraAlertSchema = createInsertSchema(cameraAlerts).omit({ i
 export type CameraAlert = typeof cameraAlerts.$inferSelect;
 export type InsertCameraAlert = z.infer<typeof insertCameraAlertSchema>;
 
+// ========= RESTAURANT TABLES (Floor Plan) =========
+
+export const restaurantTables = pgTable("restaurant_tables", {
+  id: serial("id").primaryKey(),
+  number: integer("number").notNull(),
+  seats: integer("seats").notNull().default(4),
+  x: real("x").notNull().default(10),      // % from left
+  y: real("y").notNull().default(10),      // % from top
+  width: real("width").notNull().default(12),  // % of canvas
+  height: real("height").notNull().default(12), // % of canvas
+  shape: varchar("shape", { length: 10 }).notNull().default("rect"), // 'rect' | 'round'
+  label: varchar("label", { length: 50 }),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertRestaurantTableSchema = createInsertSchema(restaurantTables).omit({ id: true, updatedAt: true });
+export type RestaurantTable = typeof restaurantTables.$inferSelect;
+export type InsertRestaurantTable = z.infer<typeof insertRestaurantTableSchema>;
+
 // ========= SUPPLIER ORDERS =========
 
 export const supplierOrders = pgTable("supplier_orders", {

@@ -4,7 +4,7 @@ import {
   scheduledAnnouncements, accessCodes, adminSettings, workerPermissions,
   menuCategories, menuItems, suppliers, inventory, inventoryTransactions,
   shifts, attendance, posOrders, maintenanceLogs,
-  cameraFeeds, cameraAlerts,
+  cameraFeeds, cameraAlerts, restaurantTables,
   type Task, type InsertTask, type User, type UpsertUser,
   type Message, type InsertMessage, type Notification, type InsertNotification,
   type ActivityLog, type InsertActivityLog,
@@ -24,6 +24,7 @@ import {
   type MaintenanceLog, type InsertMaintenanceLog,
   type CameraFeed, type InsertCameraFeed,
   type CameraAlert, type InsertCameraAlert,
+  type RestaurantTable, type InsertRestaurantTable,
 } from "@shared/schema";
 import { eq, and, or, desc, lte, isNull } from "drizzle-orm";
 
@@ -162,6 +163,10 @@ export interface IStorage {
   createCameraAlert(alert: InsertCameraAlert): Promise<CameraAlert>;
   updateCameraAlert(id: number, updates: Partial<CameraAlert>): Promise<CameraAlert>;
   deleteOldAlerts(olderThanDays: number): Promise<void>;
+
+  // Restaurant Tables (Floor Plan)
+  getRestaurantTables(): Promise<RestaurantTable[]>;
+  saveRestaurantLayout(tables: InsertRestaurantTable[]): Promise<RestaurantTable[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -660,6 +665,17 @@ export class DatabaseStorage implements IStorage {
   async deleteOldAlerts(olderThanDays: number): Promise<void> {
     const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
     await db.delete(cameraAlerts).where(lte(cameraAlerts.createdAt, cutoff));
+  }
+
+  // ===== Restaurant Tables =====
+  async getRestaurantTables(): Promise<RestaurantTable[]> {
+    return await db.select().from(restaurantTables).orderBy(restaurantTables.number);
+  }
+
+  async saveRestaurantLayout(tables: InsertRestaurantTable[]): Promise<RestaurantTable[]> {
+    await db.delete(restaurantTables);
+    if (tables.length === 0) return [];
+    return await db.insert(restaurantTables).values(tables).returning();
   }
 }
 

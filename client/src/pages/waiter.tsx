@@ -15,7 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   UtensilsCrossed, Clock, ChevronRight, Plus, Minus, X, 
   Trash2, Send, Receipt, Banknote, CreditCard, ArrowRightLeft, 
-  ShieldCheck, AlertTriangle, MessageSquare
+  ShieldCheck, AlertTriangle, MessageSquare, LayoutGrid, Map
 } from "lucide-react";
 import type { MenuItem, MenuCategory } from "@shared/schema";
 import { format } from "date-fns";
@@ -239,6 +239,8 @@ export default function WaiterPage() {
   const { data: orders = [], refetch: refetchOrders } = useOrders();
   const { data: categories = [] } = useQuery<MenuCategory[]>({ queryKey: ["/api/menu/categories"] });
   const { data: menuItems = [] } = useQuery<MenuItem[]>({ queryKey: ["/api/menu/items"] });
+  const { data: restaurantTables = [] } = useQuery<any[]>({ queryKey: ["/api/restaurant-tables"] });
+  const [viewMode, setViewMode] = useState<"map" | "grid">("map");
   
   const sendToKitchen = useSendToKitchen();
 
@@ -423,31 +425,131 @@ export default function WaiterPage() {
           </div>
         )}
 
-        <main className="flex-1 p-4 overflow-auto">
-          <h2 className="text-lg font-bold mb-4">בחר שולחן</h2>
-          <div className="grid grid-cols-4 gap-3">
-            {Array.from({ length: 20 }, (_, i) => i + 1).map(n => {
-              const order = orders.find(o => o.tableNumber === n && o.status !== 'closed');
-              let borderColor = "border-emerald-500 bg-emerald-500/5";
-              let label = "פנוי";
-              if (order) {
-                if (order.status === 'open') { borderColor = "border-yellow-500 bg-yellow-500/5"; label = "טיוטה"; }
-                else if (order.status === 'cooking') { borderColor = "border-orange-500 bg-orange-500/5"; label = "במטבח"; }
-                else if (order.status === 'served') { borderColor = "border-blue-500 bg-blue-500/5"; label = "הוגש"; }
-              }
-              return (
-                <button
-                  key={n}
-                  data-testid={`table-btn-${n}`}
-                  onClick={() => setSelectedTable(n)}
-                  className={`aspect-square rounded-2xl border-2 flex flex-col items-center justify-center gap-1 active:scale-95 transition-all ${borderColor}`}
-                >
-                  <span className="text-2xl font-black">{n}</span>
-                  <span className="text-[10px] font-bold opacity-80">{label}</span>
-                </button>
-              );
-            })}
+        <main className="flex-1 overflow-auto flex flex-col">
+          {/* Toolbar */}
+          <div className="flex items-center justify-between px-4 pt-3 pb-2 gap-2">
+            <div className="flex items-center gap-3">
+              <h2 className="text-base font-bold">בחר שולחן</h2>
+              {/* Legend */}
+              <div className="hidden sm:flex items-center gap-2 text-[10px]">
+                {[
+                  { color: "bg-emerald-500", label: "פנוי" },
+                  { color: "bg-yellow-500",  label: "טיוטה" },
+                  { color: "bg-orange-500",  label: "במטבח" },
+                  { color: "bg-blue-500",    label: "הוגש" },
+                ].map(s => (
+                  <span key={s.label} className="flex items-center gap-1">
+                    <span className={`w-2.5 h-2.5 rounded-full ${s.color}`} />
+                    {s.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+            {/* View toggle */}
+            <div className="flex rounded-lg border border-border overflow-hidden shrink-0">
+              <button
+                onClick={() => setViewMode("map")}
+                data-testid="view-map"
+                className={`px-2 py-1.5 flex items-center gap-1 text-xs font-bold transition-all ${viewMode === "map" ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted"}`}
+              >
+                <Map className="w-3.5 h-3.5" /> מפה
+              </button>
+              <button
+                onClick={() => setViewMode("grid")}
+                data-testid="view-grid"
+                className={`px-2 py-1.5 flex items-center gap-1 text-xs font-bold transition-all ${viewMode === "grid" ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted"}`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> גריד
+              </button>
+            </div>
           </div>
+
+          {viewMode === "map" && restaurantTables.length > 0 ? (
+            /* ── Floor Plan View ── */
+            <div className="flex-1 px-4 pb-4">
+              <div
+                className="relative w-full rounded-xl border border-border bg-slate-950/60"
+                style={{ aspectRatio: "16/9" }}
+              >
+                <div className="absolute inset-0 opacity-10 pointer-events-none rounded-xl"
+                  style={{ backgroundImage: "radial-gradient(circle, #94a3b8 1px, transparent 1px)", backgroundSize: "5% 5%" }} />
+                {restaurantTables.map((table: any) => {
+                  const order = orders.find(o => o.tableNumber === table.number && o.status !== 'closed');
+                  let bg = "bg-emerald-500/15 border-emerald-500";
+                  let statusLabel = "פנוי";
+                  let textColor = "text-emerald-300";
+                  if (order) {
+                    if (order.status === 'open')    { bg = "bg-yellow-500/15 border-yellow-500";  statusLabel = "טיוטה";  textColor = "text-yellow-300"; }
+                    if (order.status === 'cooking') { bg = "bg-orange-500/15 border-orange-500";  statusLabel = "במטבח";  textColor = "text-orange-300"; }
+                    if (order.status === 'served')  { bg = "bg-blue-500/15 border-blue-500";      statusLabel = "הוגש";   textColor = "text-blue-300"; }
+                  }
+                  const isRound = table.shape === "round";
+                  return (
+                    <button
+                      key={table.id}
+                      data-testid={`table-btn-${table.number}`}
+                      onClick={() => setSelectedTable(table.number)}
+                      style={{
+                        position: "absolute",
+                        left: `${table.x}%`,
+                        top: `${table.y}%`,
+                        width: `${table.width}%`,
+                        height: `${table.height}%`,
+                        borderRadius: isRound ? "50%" : "10px",
+                      }}
+                      className={`border-2 ${bg} flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all hover:brightness-125`}
+                    >
+                      <span className="text-white font-black leading-tight" style={{ fontSize: "clamp(8px, 1.5vw, 16px)" }}>
+                        {table.number}
+                      </span>
+                      <span className={`font-bold leading-tight ${textColor}`} style={{ fontSize: "clamp(6px, 1vw, 11px)" }}>
+                        {statusLabel}
+                      </span>
+                      {table.seats && (
+                        <span className="text-slate-500 leading-tight" style={{ fontSize: "clamp(5px, 0.8vw, 9px)" }}>
+                          👤{table.seats}
+                        </span>
+                      )}
+                      {table.label && (
+                        <span className="text-slate-400 truncate leading-tight" style={{ fontSize: "clamp(5px, 0.8vw, 9px)", maxWidth: "90%" }}>
+                          {table.label}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            /* ── Grid View (fallback or selected) ── */
+            <div className="p-4 grid grid-cols-4 gap-3">
+              {(restaurantTables.length > 0 ? restaurantTables : Array.from({ length: 20 }, (_, i) => ({ number: i + 1, seats: 4 }))).map((table: any) => {
+                const n = table.number;
+                const order = orders.find(o => o.tableNumber === n && o.status !== 'closed');
+                let borderColor = "border-emerald-500 bg-emerald-500/5";
+                let statusLabel = "פנוי";
+                if (order) {
+                  if (order.status === 'open')    { borderColor = "border-yellow-500 bg-yellow-500/5"; statusLabel = "טיוטה"; }
+                  else if (order.status === 'cooking') { borderColor = "border-orange-500 bg-orange-500/5"; statusLabel = "במטבח"; }
+                  else if (order.status === 'served')  { borderColor = "border-blue-500 bg-blue-500/5";    statusLabel = "הוגש"; }
+                }
+                return (
+                  <button
+                    key={n}
+                    data-testid={`table-btn-${n}`}
+                    onClick={() => setSelectedTable(n)}
+                    className={`aspect-square rounded-2xl border-2 flex flex-col items-center justify-center gap-1 active:scale-95 transition-all ${borderColor}`}
+                  >
+                    <span className="text-2xl font-black">{n}</span>
+                    <span className="text-[10px] font-bold opacity-80">{statusLabel}</span>
+                    {table.seats && (
+                      <span className="text-[9px] text-muted-foreground">👤{table.seats}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </main>
       </div>
     );

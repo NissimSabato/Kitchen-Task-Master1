@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -35,7 +35,7 @@ import {
   CheckCircle2, Flame, Clock, Zap, PlusCircle, Edit2, Send,
   Megaphone, MessageCircle, BarChart2, ScrollText, Settings2,
   LayoutDashboard, ChefHat, AlertTriangle, Activity, FileText, Trophy,
-  Bell, Key, Copy, RefreshCw, Lock,
+  Bell, Key, Copy, RefreshCw, Lock, MapPin, Armchair, RotateCcw,
 } from "lucide-react";
 import type { User, Task, ActivityLog } from "@shared/schema";
 import { useForm } from "react-hook-form";
@@ -1551,6 +1551,282 @@ function SettingsTab() {
   );
 }
 
+// ─── Table Map Editor ───────────────────────────────────────────────────────
+
+type LocalTable = {
+  localId: number;
+  number: number;
+  seats: number;
+  x: number; y: number;
+  width: number; height: number;
+  shape: "rect" | "round";
+  label: string | null;
+};
+
+let _nextLocalId = 1;
+function nextLocalId() { return _nextLocalId++; }
+
+function TableMapEditor() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [localTables, setLocalTables] = useState<LocalTable[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [dragging, setDragging] = useState<{ localId: number; startX: number; startY: number } | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+
+  const { data: dbTables = [], isLoading } = useQuery<any[]>({
+    queryKey: ["/api/restaurant-tables"],
+  });
+
+  useEffect(() => {
+    if (dbTables.length > 0 && localTables.length === 0) {
+      setLocalTables(dbTables.map(t => ({ ...t, localId: nextLocalId() })));
+    }
+  }, [dbTables]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const payload = localTables.map(t => ({
+        number: t.number,
+        seats: t.seats,
+        x: t.x,
+        y: t.y,
+        width: t.width,
+        height: t.height,
+        shape: t.shape,
+        label: t.label ?? null,
+      }));
+      const res = await apiRequest("PUT", "/api/restaurant-tables", payload);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/restaurant-tables"] });
+      toast({ title: "מפת השולחנות נשמרה ✓" });
+    },
+    onError: () => toast({ title: "שגיאה בשמירה", variant: "destructive" }),
+  });
+
+  const addTable = () => {
+    const nextNum = localTables.length > 0 ? Math.max(...localTables.map(t => t.number)) + 1 : 1;
+    const newTable: LocalTable = {
+      localId: nextLocalId(),
+      number: nextNum,
+      seats: 4,
+      x: 40, y: 40,
+      width: 16, height: 13,
+      shape: "rect",
+      label: null,
+    };
+    setLocalTables(prev => [...prev, newTable]);
+    setSelected(newTable.localId);
+  };
+
+  const deleteSelected = () => {
+    if (selected === null) return;
+    setLocalTables(prev => prev.filter(t => t.localId !== selected));
+    setSelected(null);
+  };
+
+  const updateSelected = (updates: Partial<LocalTable>) => {
+    if (selected === null) return;
+    setLocalTables(prev => prev.map(t => t.localId === selected ? { ...t, ...updates } : t));
+  };
+
+  const selectedTable = localTables.find(t => t.localId === selected);
+
+  const handleCanvasMouseMove = (e: React.MouseEvent) => {
+    if (!dragging || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const dx = ((e.clientX - dragging.startX) / rect.width) * 100;
+    const dy = ((e.clientY - dragging.startY) / rect.height) * 100;
+    setDragging(prev => prev ? { ...prev, startX: e.clientX, startY: e.clientY } : null);
+    setLocalTables(prev => prev.map(t => {
+      if (t.localId !== dragging.localId) return t;
+      return {
+        ...t,
+        x: Math.max(0, Math.min(100 - t.width, t.x + dx)),
+        y: Math.max(0, Math.min(100 - t.height, t.y + dy)),
+      };
+    }));
+  };
+
+  const handleCanvasMouseUp = () => setDragging(null);
+
+  const resetToDefault = () => {
+    const cols = 4;
+    const defaults: LocalTable[] = [];
+    for (let i = 1; i <= 20; i++) {
+      const col = (i - 1) % cols;
+      const row = Math.floor((i - 1) / cols);
+      defaults.push({ localId: nextLocalId(), number: i, seats: 4, x: 5 + col * 23, y: 5 + row * 18, width: 18, height: 14, shape: "rect", label: null });
+    }
+    setLocalTables(defaults);
+    setSelected(null);
+  };
+
+  if (isLoading) return <div className="text-muted-foreground p-4">טוען...</div>;
+
+  return (
+    <div className="space-y-4" dir="rtl">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <h2 className="text-lg font-black text-foreground flex items-center gap-2">
+          <MapPin className="w-5 h-5 text-primary" /> עריכת מפת שולחנות
+        </h2>
+        <div className="flex gap-2 flex-wrap">
+          <Button size="sm" variant="outline" onClick={resetToDefault}>
+            <RotateCcw className="w-3.5 h-3.5 ml-1" /> איפוס לברירת מחדל
+          </Button>
+          <Button size="sm" variant="outline" onClick={addTable}>
+            <PlusCircle className="w-3.5 h-3.5 ml-1" /> הוסף שולחן
+          </Button>
+          {selected !== null && (
+            <Button size="sm" variant="destructive" onClick={deleteSelected}>
+              <Trash2 className="w-3.5 h-3.5 ml-1" /> מחק נבחר
+            </Button>
+          )}
+          <Button size="sm" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} className="bg-primary">
+            {saveMutation.isPending ? "שומר..." : "שמור מפה"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex gap-4 flex-col lg:flex-row">
+        {/* Canvas */}
+        <div
+          ref={canvasRef}
+          onMouseMove={handleCanvasMouseMove}
+          onMouseUp={handleCanvasMouseUp}
+          onMouseLeave={handleCanvasMouseUp}
+          onClick={() => setSelected(null)}
+          className="relative flex-1 rounded-xl border-2 border-dashed border-border bg-slate-950"
+          style={{ aspectRatio: "16/9", minHeight: 320, cursor: dragging ? "grabbing" : "default" }}
+        >
+          {/* Grid dots */}
+          <div className="absolute inset-0 opacity-20"
+            style={{ backgroundImage: "radial-gradient(circle, #94a3b8 1px, transparent 1px)", backgroundSize: "4% 4%" }} />
+
+          {/* Tables */}
+          {localTables.map(table => {
+            const isSelected = table.localId === selected;
+            const isRound = table.shape === "round";
+            return (
+              <div
+                key={table.localId}
+                data-testid={`floor-table-${table.number}`}
+                onMouseDown={e => {
+                  e.stopPropagation();
+                  setSelected(table.localId);
+                  setDragging({ localId: table.localId, startX: e.clientX, startY: e.clientY });
+                }}
+                style={{
+                  position: "absolute",
+                  left: `${table.x}%`,
+                  top: `${table.y}%`,
+                  width: `${table.width}%`,
+                  height: `${table.height}%`,
+                  borderRadius: isRound ? "50%" : "8px",
+                  cursor: "grab",
+                  userSelect: "none",
+                  transition: dragging?.localId === table.localId ? "none" : "box-shadow 0.1s",
+                }}
+                className={`flex flex-col items-center justify-center border-2 font-bold text-center
+                  ${isSelected
+                    ? "border-orange-400 bg-orange-500/20 shadow-lg shadow-orange-500/30"
+                    : "border-slate-500 bg-slate-800/70 hover:border-slate-400"
+                  }`}
+              >
+                <span className="text-white text-xs sm:text-sm font-black leading-tight">{table.number}</span>
+                <div className="flex items-center gap-0.5 mt-0.5">
+                  <Armchair className="w-2.5 h-2.5 text-slate-400" />
+                  <span className="text-slate-400 text-[9px]">{table.seats}</span>
+                </div>
+                {table.label && (
+                  <span className="text-[8px] text-slate-500 truncate px-0.5 max-w-full">{table.label}</span>
+                )}
+              </div>
+            );
+          })}
+
+          {localTables.length === 0 && (
+            <div className="absolute inset-0 flex items-center justify-center text-slate-600 text-sm">
+              לחץ "הוסף שולחן" כדי להתחיל לצייר את המסעדה
+            </div>
+          )}
+        </div>
+
+        {/* Properties panel */}
+        {selectedTable && (
+          <div className="lg:w-52 shrink-0 space-y-3 p-3 rounded-xl border border-border bg-card">
+            <h3 className="font-bold text-sm text-foreground">שולחן {selectedTable.number}</h3>
+
+            <div className="space-y-1">
+              <Label className="text-xs">מספר שולחן</Label>
+              <Input
+                type="number" min={1}
+                value={selectedTable.number}
+                onChange={e => updateSelected({ number: parseInt(e.target.value) || 1 })}
+                className="h-8 text-sm"
+                data-testid="input-table-number"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs">מקומות ישיבה</Label>
+              <Input
+                type="number" min={1} max={30}
+                value={selectedTable.seats}
+                onChange={e => updateSelected({ seats: parseInt(e.target.value) || 1 })}
+                className="h-8 text-sm"
+                data-testid="input-table-seats"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs">תווית (אופציונלי)</Label>
+              <Input
+                value={selectedTable.label ?? ""}
+                onChange={e => updateSelected({ label: e.target.value || null })}
+                className="h-8 text-sm"
+                placeholder="למשל: VIP, חוץ..."
+                data-testid="input-table-label"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs">צורה</Label>
+              <div className="flex gap-1">
+                <button
+                  onClick={() => updateSelected({ shape: "rect" })}
+                  data-testid="shape-rect"
+                  className={`flex-1 py-1.5 rounded text-xs font-bold border transition-all ${selectedTable.shape === "rect" ? "bg-primary text-white border-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}
+                >■ מלבן</button>
+                <button
+                  onClick={() => updateSelected({ shape: "round" })}
+                  data-testid="shape-round"
+                  className={`flex-1 py-1.5 rounded text-xs font-bold border transition-all ${selectedTable.shape === "round" ? "bg-primary text-white border-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}
+                >● עגול</button>
+              </div>
+            </div>
+
+            <Button
+              size="sm" variant="destructive" className="w-full"
+              onClick={deleteSelected}
+              data-testid="delete-table-btn"
+            >
+              <Trash2 className="w-3 h-3 ml-1" /> מחק שולחן
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        גרור שולחנות כדי למקם אותם. לחץ על שולחן לבחירה ועריכת פרטיו.
+        {localTables.length > 0 && ` סה״כ ${localTables.length} שולחנות.`}
+      </p>
+    </div>
+  );
+}
+
 // ─── Main Admin Page ───────────────────────────────────────────────────────
 
 export default function Admin() {
@@ -1594,6 +1870,7 @@ export default function Admin() {
     { value: "stats",          label: "סטטיסטיקות",  icon: BarChart2 },
     { value: "logs",           label: "יומן",         icon: ScrollText },
     { value: "settings",       label: "הגדרות",       icon: Settings2 },
+    { value: "floorplan",      label: "מפת מסעדה",    icon: MapPin },
   ];
 
   return (
@@ -1655,6 +1932,9 @@ export default function Admin() {
         </TabsContent>
         <TabsContent value="settings">
           <SettingsTab />
+        </TabsContent>
+        <TabsContent value="floorplan">
+          <TableMapEditor />
         </TabsContent>
       </Tabs>
     </div>
