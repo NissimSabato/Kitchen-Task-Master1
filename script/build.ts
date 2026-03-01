@@ -2,7 +2,6 @@ import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
 import { rm, readFile, writeFile } from "fs/promises";
 
-// server deps to bundle to reduce openat(2) syscalls
 const allowlist = [
   "@google/generative-ai",
   "axios",
@@ -31,10 +30,7 @@ const allowlist = [
   "zod-validation-error",
 ];
 
-// Tiny startup wrapper (~20 lines, no heavy deps).
-// Starts listening on the port IMMEDIATELY (< 10ms) so Replit's health check
-// always gets a 200 response, even while the 1.3MB index.cjs bundle is loading.
-// Once index.cjs finishes loading it calls global.__setHandler() to take over.
+// CJS startup — loads index.cjs via require()
 const STARTUP_CJS = `'use strict';
 const http = require('http');
 const path = require('path');
@@ -56,6 +52,29 @@ process.on('uncaughtException', function(e) { console.error('[startup] uncaught:
 process.on('SIGTERM', function() { process.exit(0); });
 `;
 
+// ESM startup — loads index.mjs via dynamic import()
+const STARTUP_MJS = `import http from 'http';
+import { fileURLToPath } from 'url';
+import path from 'path';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const port = parseInt(process.env.PORT || '5000', 10);
+let handler = null;
+const srv = http.createServer(function(req, res) {
+  if (handler) { handler(req, res); return; }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ status: 'ok', phase: 'starting' }));
+});
+srv.listen({ port: port, host: '0.0.0.0', reusePort: true }, function() {
+  const t = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+  process.stdout.write(t + ' [startup] listening on port ' + port + '\\n');
+  global.__preServer = srv;
+  global.__setHandler = function(fn) { handler = fn; };
+  import(path.join(__dirname, 'index.mjs'));
+});
+process.on('uncaughtException', function(e) { console.error('[startup] uncaught:', e.message); });
+process.on('SIGTERM', function() { process.exit(0); });
+`;
+
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
 
@@ -70,23 +89,28 @@ async function buildAll() {
   ];
   const externals = allDeps.filter((dep) => !allowlist.includes(dep));
 
-  await esbuild({
+  const base = {
     entryPoints: ["server/index.ts"],
-    platform: "node",
+    platform: "node" as const,
     bundle: true,
-    format: "cjs",
-    outfile: "dist/index.cjs",
-    define: {
-      "process.env.NODE_ENV": '"production"',
-    },
+    define: { "process.env.NODE_ENV": '"production"' },
     minify: true,
     external: externals,
-    logLevel: "info",
-  });
+    logLevel: "info" as const,
+  };
 
-  console.log("writing startup wrapper...");
-  await writeFile("dist/startup.cjs", STARTUP_CJS);
-  console.log("done — run: node dist/startup.cjs");
+  await Promise.all([
+    esbuild({ ...base, format: "cjs", outfile: "dist/index.cjs" }),
+    esbuild({ ...base, format: "esm", outfile: "dist/index.mjs" }),
+  ]);
+
+  console.log("writing startup wrappers...");
+  await Promise.all([
+    writeFile("dist/startup.cjs", STARTUP_CJS),
+    writeFile("dist/startup.mjs", STARTUP_MJS),
+  ]);
+
+  console.log("done — run: node dist/startup.cjs  OR  node dist/startup.mjs");
 }
 
 buildAll().catch((err) => {
