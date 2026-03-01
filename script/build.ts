@@ -34,19 +34,34 @@ const allowlist = [
 const STARTUP_CJS = `'use strict';
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
 const port = parseInt(process.env.PORT || '5000', 10);
 let handler = null;
+// Pre-read index.html so / health checks always get a real HTML response
+var indexHtml = '<!doctype html><html><head><title>Starting...</title></head><body></body></html>';
+try {
+  var p = path.join(__dirname, 'public', 'index.html');
+  if (fs.existsSync(p)) indexHtml = fs.readFileSync(p, 'utf-8');
+} catch (_) {}
 const srv = http.createServer(function(req, res) {
   if (handler) { handler(req, res); return; }
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ status: 'ok', phase: 'starting' }));
+  var url = (req.url || '/').split('?')[0];
+  if (url === '/health' || url === '/ping') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'ok', phase: 'starting' }));
+  } else {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(indexHtml);
+  }
 });
 srv.listen({ port: port, host: '0.0.0.0', reusePort: true }, function() {
   var t = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
   process.stdout.write(t + ' [startup] listening on port ' + port + '\\n');
   global.__preServer = srv;
   global.__setHandler = function(fn) { handler = fn; };
-  require(path.join(__dirname, 'index.cjs'));
+  // setImmediate lets the event loop process any queued health check requests
+  // before the blocking require() call starts.
+  setImmediate(function() { require(path.join(__dirname, 'index.cjs')); });
 });
 process.on('uncaughtException', function(e) { console.error('[startup] uncaught:', e.message); });
 process.on('SIGTERM', function() { process.exit(0); });
@@ -56,13 +71,26 @@ process.on('SIGTERM', function() { process.exit(0); });
 const STARTUP_MJS = `import http from 'http';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import fs from 'fs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const port = parseInt(process.env.PORT || '5000', 10);
 let handler = null;
+// Pre-read index.html so / health checks always get a real HTML response
+let indexHtml = '<!doctype html><html><head><title>Starting...</title></head><body></body></html>';
+try {
+  const p = path.join(__dirname, 'public', 'index.html');
+  if (fs.existsSync(p)) indexHtml = fs.readFileSync(p, 'utf-8');
+} catch (_) {}
 const srv = http.createServer(function(req, res) {
   if (handler) { handler(req, res); return; }
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ status: 'ok', phase: 'starting' }));
+  const url = (req.url || '/').split('?')[0];
+  if (url === '/health' || url === '/ping') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'ok', phase: 'starting' }));
+  } else {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(indexHtml);
+  }
 });
 srv.listen({ port: port, host: '0.0.0.0', reusePort: true }, function() {
   const t = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
