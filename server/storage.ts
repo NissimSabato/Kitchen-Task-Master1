@@ -66,6 +66,7 @@ export interface IStorage {
   createMessage(message: InsertMessage): Promise<Message>;
   markMessagesRead(senderId: string, receiverId: string): Promise<void>;
   getUnreadCount(userId: string): Promise<number>;
+  getUnreadCounts(userId: string): Promise<Record<string, number>>;
 
   // Notifications
   getNotifications(userId: string): Promise<Notification[]>;
@@ -315,6 +316,17 @@ export class DatabaseStorage implements IStorage {
       and(eq(messages.receiverId, userId), eq(messages.isRead, false))
     );
     return result.length;
+  }
+
+  async getUnreadCounts(userId: string): Promise<Record<string, number>> {
+    const rows = await db.select().from(messages).where(
+      and(eq(messages.receiverId, userId), eq(messages.isRead, false))
+    );
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+      counts[row.senderId] = (counts[row.senderId] ?? 0) + 1;
+    }
+    return counts;
   }
 
   // ===== Notifications =====

@@ -117,6 +117,7 @@ export const messages = pgTable("messages", {
   receiverId: varchar("receiver_id").notNull().references(() => users.id),
   text: text("text"),
   imageUrl: text("image_url"),
+  audioUrl: text("audio_url"),
   isRead: boolean("is_read").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
 });

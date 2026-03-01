@@ -420,6 +420,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // ===== Messages =====
+  app.get("/api/messages/unread-all", isAuthenticated, async (req: any, res) => {
+    try {
+      const counts = await storage.getUnreadCounts(req.user.claims.sub);
+      res.json(counts);
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
   app.get("/api/messages/:userId", isAuthenticated, async (req: any, res) => {
     const me = req.user.claims.sub;
     const conv = await storage.getConversation(me, req.params.userId);
@@ -437,7 +444,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         userId: input.receiverId,
         type: "message",
         title: "הודעה חדשה",
-        body: `${sender?.firstName ?? "מישהו"}: ${input.text?.slice(0, 40) ?? "שלח תמונה"}`,
+        body: `${sender?.firstName ?? "מישהו"}: ${input.text?.slice(0, 40) ?? (input.imageUrl ? "שלח תמונה 📷" : input.audioUrl ? "שלח הקלטה 🎙️" : "הודעה")}`,
         isRead: false,
         refId: input.senderId,
       });
