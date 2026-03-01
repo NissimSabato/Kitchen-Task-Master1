@@ -80,6 +80,19 @@ app.use((req, res, next) => {
   next();
 });
 
+// ─── Health check routes (registered immediately, before async setup) ─────────
+app.get("/health", (_req, res) => {
+  res.status(200).json({ status: "ok", ts: Date.now() });
+});
+
+app.get("/ping", (_req, res) => {
+  res.status(200).json({ status: "ok", ts: Date.now() });
+});
+
+app.get("/", (_req, res) => {
+  res.status(200).send(indexHtml);
+});
+
 // ─── Process stability ────────────────────────────────────────────────────────
 process.on("uncaughtException", (err) => console.error("[FATAL] Uncaught exception:", err));
 process.on("unhandledRejection", (r) => console.error("[FATAL] Unhandled rejection:", r));
