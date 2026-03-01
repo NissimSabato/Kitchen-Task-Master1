@@ -19,18 +19,8 @@ export function log(message: string, source = "express") {
   console.log(`${t} [${source}] ${message}`);
 }
 
-// ─── Raw request handler (health checks + Express delegation) ─────────────────
+// ─── Raw request handler — delegates everything to Express ───────────────────
 function rawHandler(req: any, res: any) {
-  const url = (req.url ?? "/") as string;
-  if (req.method === "GET" && (url === "/" || url === "/health" || url.startsWith("/health?") || url === "/ping")) {
-    const isJson = url.startsWith("/health") || url === "/ping";
-    res.writeHead(200, {
-      "Content-Type": isJson ? "application/json" : "text/html; charset=utf-8",
-      "Cache-Control": "no-cache, no-store, must-revalidate",
-    });
-    res.end(isJson ? JSON.stringify({ status: "ok", ts: Date.now() }) : indexHtml);
-    return;
-  }
   (app as any)(req, res);
 }
 

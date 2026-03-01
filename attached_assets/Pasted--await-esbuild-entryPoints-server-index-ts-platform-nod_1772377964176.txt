@@ -1,0 +1,55 @@
+  await esbuild({
+    entryPoints: ["server/index.ts"],
+    platform: "node",
+    bundle: true,
+    format: "cjs",
+    outfile: "dist/index.cjs",
+  await esbuild({
+    entryPoints: ["server/index.ts"],
+    platform: "node",
+    bundle: true,
+    format: "esm",
+    outfile: "dist/index.mjs",
+const STARTUP_CJS = `'use strict';
+const http = require('http');
+const path = require('path');
+const port = parseInt(process.env.PORT || '5000', 10);
+let handler = null;
+const srv = http.createServer(function(req, res) {
+  if (handler) { handler(req, res); return; }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ status: 'ok', phase: 'starting' }));
+});
+srv.listen({ port: port, host: '0.0.0.0', reusePort: true }, function() {
+  var t = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+  process.stdout.write(t + ' [startup] listening on port ' + port + '\\n');
+  global.__preServer = srv;
+  global.__setHandler = function(fn) { handler = fn; };
+  require(path.join(__dirname, 'index.cjs'));
+});
+process.on('uncaughtException', function(e) { console.error('[startup] uncaught:', e.message); });
+process.on('SIGTERM', function() { process.exit(0); });
+`;
+const STARTUP_CJS = `import http from 'http';
+import { fileURLToPath } from 'url';
+import path from 'path';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const port = parseInt(process.env.PORT || '5000', 10);
+let handler = null;
+const srv = http.createServer(function(req, res) {
+  if (handler) { handler(req, res); return; }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ status: 'ok', phase: 'starting' }));
+});
+srv.listen({ port: port, host: '0.0.0.0', reusePort: true }, function() {
+  const t = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+  process.stdout.write(t + ' [startup] listening on port ' + port + '\\n');
+  global.__preServer = srv;
+  global.__setHandler = function(fn) { handler = fn; };
+  import(path.join(__dirname, 'index.mjs'));
+});
+process.on('uncaughtException', function(e) { console.error('[startup] uncaught:', e.message); });
+process.on('SIGTERM', function() { process.exit(0); });
+`;
+NODE_ENV=production node dist/startup.cjs
+NODE_ENV=production node dist/startup.mjs
