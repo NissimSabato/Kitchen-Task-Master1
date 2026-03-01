@@ -14,7 +14,7 @@ type OrderWithItems = Order & { items: OrderItem[] };
 // ─── Station config ───────────────────────────────────────────────────────────
 
 const STATIONS = [
-  { value: "all",       label: "הכל — מנהל",    emoji: "🍽️", color: "from-slate-700 to-slate-800",    border: "border-slate-600",   text: "text-slate-100"  },
+  { value: "all",       label: "הכל",           emoji: "🍽️", color: "from-slate-700 to-slate-800",    border: "border-slate-600",   text: "text-slate-100"  },
   { value: "hot",       label: "מטבח חם",        emoji: "🔥", color: "from-red-950 to-orange-950",     border: "border-orange-700",  text: "text-orange-100" },
   { value: "cold",      label: "קר",             emoji: "❄️", color: "from-sky-950 to-blue-950",       border: "border-sky-700",     text: "text-sky-100"    },
   { value: "tabun",     label: "טבון",           emoji: "🪵", color: "from-amber-950 to-yellow-950",   border: "border-amber-700",   text: "text-amber-100"  },
