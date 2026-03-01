@@ -2,22 +2,16 @@ import express, { type Request, Response, NextFunction } from "express";
 import { createServer } from "http";
 import path from "path";
 import fs from "fs";
-import { fileURLToPath } from "url";
 
-// ─── __dirname shim (works in both ESM/tsx dev and CJS/esbuild prod) ─────────
-const _filename = fileURLToPath(import.meta.url);
-const _dirname = path.dirname(_filename);
-
-// ─── Detect environment ───────────────────────────────────────────────────────
-// Default to production when dist/public exists (handles missing NODE_ENV)
-const distPublic = path.resolve(_dirname, "public");
-const isProduction = process.env.NODE_ENV === "production" ||
-  fs.existsSync(path.resolve(distPublic, "index.html"));
+// ─── Paths — use process.cwd() which works in both ESM (tsx dev) and CJS (esbuild prod)
+// esbuild doesn't support import.meta.url in CJS output, so we avoid it entirely.
+const distPublic = path.join(process.cwd(), "dist", "public");
+const isProduction = process.env.NODE_ENV === "production";
 
 // ─── Pre-load index.html synchronously into memory ───────────────────────────
 let indexHtml = `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Luciana Kitchen</title></head><body><div id="root"></div></body></html>`;
 try {
-  const p = path.resolve(distPublic, "index.html");
+  const p = path.join(distPublic, "index.html");
   if (fs.existsSync(p)) indexHtml = fs.readFileSync(p, "utf-8");
 } catch (_) {}
 
@@ -29,8 +23,8 @@ export function log(message: string, source = "express") {
 }
 
 // ─── Raw HTTP server — health check at TCP level, before Express ─────────────
-// This guarantees GET / and GET /health return 200 immediately, regardless of
-// Express setup state, session middleware, or any async initialization.
+// GET / and GET /health respond 200 immediately, bypassing all middleware.
+// This guarantees health checks pass regardless of async setup state.
 const httpServer = createServer((req, res) => {
   const url = req.url ?? "/";
 
@@ -44,7 +38,6 @@ const httpServer = createServer((req, res) => {
     return;
   }
 
-  // All other requests go through Express
   (app as any)(req, res);
 });
 
@@ -82,7 +75,7 @@ process.on("uncaughtException", (err) => console.error("[FATAL] Uncaught excepti
 process.on("unhandledRejection", (r) => console.error("[FATAL] Unhandled rejection:", r));
 process.on("SIGTERM", () => { log("SIGTERM received"); process.exit(0); });
 
-// ─── Async setup — server already listening, so health checks pass ────────────
+// ─── Async setup — server already listening when this runs ────────────────────
 (async () => {
   try {
     const { setupAuth } = await import("./replit_integrations/auth/replitAuth");
