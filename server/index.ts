@@ -58,9 +58,28 @@ app.use((req, res, next) => {
   next();
 });
 
-(async () => {
-  app.get("/health", (_req, res) => res.json({ status: "ok" }));
+// Track whether full async setup is complete
+let setupComplete = false;
 
+// Health check — always responds immediately, even during startup
+app.get("/health", (_req, res) => res.status(200).json({ status: "ok" }));
+
+// Root path fast-response during startup so Cloud Run health check passes
+app.use((req, res, next) => {
+  if (!setupComplete && req.method === "GET" && req.path === "/") {
+    return res.status(200).send("<!doctype html><html><head><meta charset=utf-8><title>Luciana Kitchen</title></head><body>Starting...</body></html>");
+  }
+  next();
+});
+
+// Start listening IMMEDIATELY before any async work
+const port = parseInt(process.env.PORT || "5000", 10);
+httpServer.listen({ port, host: "0.0.0.0", reusePort: true }, () => {
+  log(`serving on port ${port}`);
+});
+
+// Async setup runs after server is already listening
+(async () => {
   await setupAuth(app);
   await registerRoutes(httpServer, app);
 
@@ -79,8 +98,9 @@ app.use((req, res, next) => {
     await setupVite(httpServer, app);
   }
 
-  const port = parseInt(process.env.PORT || "5000", 10);
-  httpServer.listen({ port, host: "0.0.0.0", reusePort: true }, () => {
-    log(`serving on port ${port}`);
-  });
-})();
+  setupComplete = true;
+  log("Application fully initialized");
+})().catch((err) => {
+  console.error("Fatal startup error:", err);
+  process.exit(1);
+});
