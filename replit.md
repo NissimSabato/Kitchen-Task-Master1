@@ -29,6 +29,11 @@ A complete full-stack Hebrew-language restaurant management platform for Luciana
 - **Worker Permissions** – Admin controls which pages each worker can see
 - **Profile Editing** – Name and photo upload (base64) via sidebar profile modal
 
+## Critical Server Notes (Updated Mar 2026)
+
+- **Dev vs Production GET /**: `app.get("/", ...)` health check route is registered **only in production** (`isProduction` guard). In dev, Vite middleware handles `/` and serves the live `client/index.html` — if this route was registered in dev too, Vite would be bypassed and the production build's `dist/public/index.html` (with hashed assets) would be served incorrectly.
+- **Startup wrapper**: Production uses `dist/startup.cjs` which starts listening on port 5000 in <100ms, then loads the full bundle via `setImmediate`. Health check routes respond immediately while the heavy bundle loads.
+
 ## UX Design Principles (Updated Feb 2026)
 
 - **Action buttons**: Full-width at card bottom (h-11 for primary, h-12 for "done"), green/orange/amber colors by context

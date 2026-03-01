@@ -24,7 +24,11 @@ export function log(message: string, source = "express") {
 // middleware that could intercept these routes.
 app.get("/health", (_req, res) => res.status(200).json({ status: "ok", ts: Date.now() }));
 app.get("/ping",   (_req, res) => res.status(200).json({ status: "ok", ts: Date.now() }));
-app.get("/",       (_req, res) => res.status(200).send(indexHtml));
+// In production: serve built index.html immediately for fast health check
+// In development: let Vite middleware handle "/" so it serves the live dev HTML
+if (isProduction) {
+  app.get("/", (_req, res) => res.status(200).send(indexHtml));
+}
 
 // ─── HTTP Server ──────────────────────────────────────────────────────────────
 // startup.cjs pre-starts the server (< 100ms) so health checks always pass.
