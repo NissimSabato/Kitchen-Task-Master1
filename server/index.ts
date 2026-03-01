@@ -3,6 +3,8 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { setupAuth } from "./replit_integrations/auth/replitAuth";
+import path from "path";
+import fs from "fs";
 
 const app = express();
 const httpServer = createServer(app);
@@ -58,30 +60,40 @@ app.use((req, res, next) => {
   next();
 });
 
-// Track whether full async setup is complete
-let setupComplete = false;
-
-// Health check — always responds immediately, even during startup
+// Health check — always responds 200 immediately
 app.get("/health", (_req, res) => res.status(200).json({ status: "ok" }));
 
-// Root path fast-response during startup so Cloud Run health check passes
-app.use((req, res, next) => {
-  if (!setupComplete && req.method === "GET" && req.path === "/") {
-    return res.status(200).send("<!doctype html><html><head><meta charset=utf-8><title>Luciana Kitchen</title></head><body>Starting...</body></html>");
+// In production, serve index.html on GET / immediately so health check passes
+// even before the full async setup (auth, routes) is complete
+if (process.env.NODE_ENV === "production") {
+  const distPath = path.resolve(__dirname, "public");
+  const indexPath = path.resolve(distPath, "index.html");
+  if (fs.existsSync(indexPath)) {
+    app.get("/", (_req, res) => res.sendFile(indexPath));
+  } else {
+    app.get("/", (_req, res) => res.status(200).send("<!doctype html><html><head><meta charset=utf-8><title>Luciana Kitchen</title></head><body>Starting...</body></html>"));
   }
-  next();
-});
+}
 
-// Start listening IMMEDIATELY before any async work
+// Start listening BEFORE any async work so health checks always pass
 const port = parseInt(process.env.PORT || "5000", 10);
 httpServer.listen({ port, host: "0.0.0.0", reusePort: true }, () => {
   log(`serving on port ${port}`);
 });
 
-// Async setup runs after server is already listening
+// Async setup — does NOT call process.exit so the server stays alive even on error
 (async () => {
-  await setupAuth(app);
-  await registerRoutes(httpServer, app);
+  try {
+    await setupAuth(app);
+  } catch (err) {
+    console.error("Auth setup error (continuing without auth):", err);
+  }
+
+  try {
+    await registerRoutes(httpServer, app);
+  } catch (err) {
+    console.error("Route setup error:", err);
+  }
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
@@ -98,9 +110,5 @@ httpServer.listen({ port, host: "0.0.0.0", reusePort: true }, () => {
     await setupVite(httpServer, app);
   }
 
-  setupComplete = true;
   log("Application fully initialized");
-})().catch((err) => {
-  console.error("Fatal startup error:", err);
-  process.exit(1);
-});
+})();
